@@ -21,7 +21,7 @@ export default function InsightsScreen() {
         message="Charts of where your money went, month by month."
         phase="Arrives in Phase 6 · Insights and Pebble moods"
       />
-      <AppText variant="heading" style={styles.section}>
+      <AppText variant="heading" accessibilityRole="header" style={styles.section}>
         Pebble’s moods
       </AppText>
       <View style={styles.grid}>

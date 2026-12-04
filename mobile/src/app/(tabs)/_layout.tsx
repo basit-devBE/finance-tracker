@@ -1,8 +1,8 @@
-import { Tabs } from 'expo-router';
+import { Tabs } from 'expo-router/js-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabIcon } from '@/components/TabIcon';
-import { colors, fonts } from '@/theme/tokens';
+import { colors, fonts, fontSize, space } from '@/theme/tokens';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
@@ -17,12 +17,16 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: colors.paper,
           borderTopColor: colors.line,
+          // Height and bottom padding include the system inset, so the bar clears both
+          // the gesture bar and 3-button navigation on edge-to-edge Android.
           height: 68 + insets.bottom,
-          paddingTop: 8,
-          paddingBottom: insets.bottom + 8,
+          paddingTop: space[2],
+          paddingBottom: insets.bottom + space[2],
           elevation: 0,
         },
-        tabBarLabelStyle: { fontFamily: fonts.bodyMedium, fontSize: 12, marginTop: 2 },
+        // The pill (TabIcon) is taller than the navigator's icon slot, so push the label down
+        // to keep the mockup's 4px gap between pill and label.
+        tabBarLabelStyle: { fontFamily: fonts.bodyMedium, fontSize: fontSize.xs, marginTop: space[1] },
         sceneStyle: { backgroundColor: colors.paper },
       }}>
       <Tabs.Screen

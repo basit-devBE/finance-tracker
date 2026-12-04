@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppText } from '@/components/AppText';
 import { Pebble } from '@/components/Pebble';
 import { Screen } from '@/components/Screen';
-import { colors, radius, space } from '@/theme/tokens';
+import { colors, palette, radius, space } from '@/theme/tokens';
 
 export default function HomeScreen() {
   const month = new Date().toLocaleString('en-GB', { month: 'long' });
@@ -14,7 +14,9 @@ export default function HomeScreen() {
         <AppText variant="label" muted>
           Finance Tracker
         </AppText>
-        <AppText variant="heading">Welcome</AppText>
+        <AppText variant="heading" accessibilityRole="header">
+          Welcome
+        </AppText>
       </View>
 
       <View style={styles.say}>
@@ -29,7 +31,7 @@ export default function HomeScreen() {
           Spent in {month}
         </AppText>
         <View style={styles.amountRow}>
-          <AppText variant="heading" muted style={styles.currency}>
+          <AppText variant="currency" style={styles.currency}>
             GH₵
           </AppText>
           <AppText variant="hero">0.00</AppText>
@@ -45,19 +47,22 @@ export default function HomeScreen() {
   );
 }
 
+const PILL_HEIGHT = 30; // kit.css .pill
+
 const styles = StyleSheet.create({
-  hello: { marginTop: space[3], gap: 2 },
+  hello: { marginTop: space[3], gap: space[1] },
   say: { flexDirection: 'row', alignItems: 'center', gap: space[3], marginTop: space[2] },
   sayText: { flex: 1 },
   amountRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space[1], marginTop: space[2] },
-  currency: { marginTop: 6 },
+  // Raises the currency symbol to sit near the top of the hero digits, as in the mockup.
+  currency: { marginTop: space[2] },
   pills: { flexDirection: 'row', gap: space[2] },
   pill: {
-    height: 30,
+    height: PILL_HEIGHT,
     paddingHorizontal: space[3],
     borderRadius: radius.full,
     justifyContent: 'center',
     backgroundColor: colors.canvas,
   },
-  pillLime: { backgroundColor: '#B8D96B' },
+  pillLime: { backgroundColor: palette.lime.solid },
 });
