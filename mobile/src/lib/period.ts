@@ -88,3 +88,10 @@ export function comparisonWindow(current: Period, now: Date, startDay: number): 
   const s = prev.start;
   return { start: prev.start, end: new Date(s.getFullYear(), s.getMonth(), s.getDate() + n) };
 }
+
+/** 1 → "1st", 2 → "2nd", 11 → "11th", 22 → "22nd". */
+export function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  const suffix = teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+  return `${n}${suffix}`;
+}
