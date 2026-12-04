@@ -38,10 +38,26 @@ export type RawOps = Omit<Db, 'transaction'>;
 /** How long a call may wait for the queue before a "possible deadlock" warning. */
 export const QUEUE_WARN_MS = 5000;
 
-/** A promise-chain lock: tasks run one at a time, in call order. */
-export function createQueue(warnAfterMs: number = QUEUE_WARN_MS, warn: (msg: string) => void = console.warn) {
+declare const __DEV__: boolean | undefined;
+/** True in development builds and in tests; false in the release app. */
+const isDev = typeof __DEV__ === 'undefined' || __DEV__;
+
+/**
+ * A promise-chain lock: tasks run one at a time, in call order. In development, a task that
+ * waits longer than `warnAfterMs` logs a likely-deadlock warning.
+ */
+export function createQueue(
+  warnAfterMs: number = QUEUE_WARN_MS,
+  warn: (msg: string) => void = console.warn,
+  enabled: boolean = isDev,
+) {
   let tail: Promise<unknown> = Promise.resolve();
   return function enqueue<T>(task: () => Promise<T>): Promise<T> {
+    if (!enabled) {
+      const result = tail.then(task, task);
+      tail = result.catch(() => undefined);
+      return result;
+    }
     const timer = setTimeout(
       () =>
         warn(
