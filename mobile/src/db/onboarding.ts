@@ -17,7 +17,11 @@ export type DraftAccount = {
   enabled: boolean;
   /** What the user typed; empty means 0. */
   balanceText: string;
-  /** Optional; normalised and validated when saved. */
+  /**
+   * Optional wallet number. The onboarding screen no longer asks for it (it lives on Edit
+   * account to keep first launch calm), but the field and its validation stay so the save
+   * path still handles numbers if a future step collects them.
+   */
   phoneText: string;
 };
 
