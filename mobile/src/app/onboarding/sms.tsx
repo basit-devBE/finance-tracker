@@ -13,6 +13,7 @@ import { useDb } from '@/db/DbProvider';
 import { completeOnboarding, OnboardingError } from '@/db/onboarding';
 import { useOnboardingDraft } from '@/features/onboarding/draft';
 import { StepDots } from '@/features/onboarding/StepDots';
+import { SwipeSteps } from '@/features/onboarding/SwipeSteps';
 import { colors, fonts, palette, radius, space } from '@/theme/tokens';
 
 const PROMISES = [
@@ -49,6 +50,7 @@ export default function SmsStep() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <SwipeSteps onBack={() => saving == null && router.back()}>
       <AppBar />
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -120,6 +122,7 @@ export default function SmsStep() {
           <Button label="Not now" variant="ghost" loading={saving === 'skip'} disabled={saving != null} onPress={() => finish(false)} />
         </View>
       </KeyboardAvoidingView>
+      </SwipeSteps>
     </SafeAreaView>
   );
 }

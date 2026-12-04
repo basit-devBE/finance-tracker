@@ -89,6 +89,9 @@ export default function SettingsScreen() {
                     onPress: async () => {
                       try {
                         await resetDatabase(db);
+                        // Clear the whole history first, so Welcome is the only screen and the
+                        // Android back gesture can't reveal the old Home underneath.
+                        if (router.canDismiss()) router.dismissAll();
                         router.replace('/onboarding/welcome');
                       } catch (e) {
                         console.error('Reset failed', e);

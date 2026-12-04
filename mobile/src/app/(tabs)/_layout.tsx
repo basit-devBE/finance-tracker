@@ -1,6 +1,6 @@
-import { Redirect } from 'expo-router';
+import { Redirect, useFocusEffect } from 'expo-router';
 import { TopTabs } from 'expo-router/js-top-tabs';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { View } from 'react-native';
 
 import { SwipeTabBar } from '@/components/SwipeTabBar';
@@ -16,14 +16,22 @@ export default function TabsLayout() {
   const db = useDb();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
 
-  useEffect(() => {
-    isOnboardingDone(db)
-      .then(setOnboarded)
-      .catch((e) => {
-        console.error('Could not read onboarding state', e);
-        setOnboarded(true); // don't trap the user in onboarding because of a read error
-      });
-  }, [db]);
+  // Re-check every time the tabs come into view (not just on first mount), so they can never
+  // show while onboarding isn't finished, e.g. after "Reset app data" or a back gesture.
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      isOnboardingDone(db)
+        .then((done) => alive && setOnboarded(done))
+        .catch((e) => {
+          console.error('Could not read onboarding state', e);
+          if (alive) setOnboarded(true); // don't trap the user in onboarding because of a read error
+        });
+      return () => {
+        alive = false;
+      };
+    }, [db]),
+  );
 
   if (onboarded === null) return <View style={{ flex: 1, backgroundColor: colors.paper }} />;
   if (!onboarded) return <Redirect href="/onboarding/welcome" />;
