@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountIcon } from '@/components/AccountIcon';
@@ -12,6 +12,7 @@ import { ListRow } from '@/components/ListRow';
 import { listAccounts } from '@/db/accounts';
 import { allBalances } from '@/db/balances';
 import { useDb } from '@/db/DbProvider';
+import { resetDatabase } from '@/db/migrate';
 import { getMonthStartDay } from '@/db/settings';
 import type { Account } from '@/db/types';
 import { formatCedis } from '@/lib/money';
@@ -73,6 +74,32 @@ export default function SettingsScreen() {
         <Group label="Budget">
           <ListRow title="Month starts on" value={ordinal(startDay)} onPress={() => router.push('/settings/start-day')} />
         </Group>
+
+        {__DEV__ ? (
+          <Group label="Developer (test builds only)">
+            <ListRow
+              title="Reset app data"
+              subtitle="Deletes everything and starts again from onboarding"
+              onPress={() =>
+                Alert.alert('Reset app data?', 'All accounts and settings on this phone will be deleted.', [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Reset',
+                    style: 'destructive',
+                    onPress: async () => {
+                      try {
+                        await resetDatabase(db);
+                        router.replace('/onboarding/welcome');
+                      } catch (e) {
+                        console.error('Reset failed', e);
+                      }
+                    },
+                  },
+                ])
+              }
+            />
+          </Group>
+        ) : null}
 
         <Group label="Coming in later updates">
           <ListRow title="Read payment SMS" subtitle="MTN MoMo and Telecel Cash" />

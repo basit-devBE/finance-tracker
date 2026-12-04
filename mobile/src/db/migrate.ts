@@ -36,3 +36,28 @@ export async function openAndMigrate(db: Db, now: number = Date.now()): Promise<
   }
   return LATEST_SCHEMA_VERSION;
 }
+
+/** Every table, children before parents, so dropping never trips a foreign key. */
+const TABLES_CHILD_FIRST = [
+  'budget_periods',
+  'budgets',
+  'payee_rules',
+  'counterparty_accounts',
+  'sms_messages',
+  'transactions',
+  'settings',
+  'categories',
+  'accounts',
+] as const;
+
+/**
+ * DEVELOPMENT ONLY: wipe everything and start fresh (back to onboarding). Drops all tables in
+ * one transaction, then migrates and seeds again exactly like a first launch.
+ */
+export async function resetDatabase(db: Db, now: number = Date.now()): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (const table of TABLES_CHILD_FIRST) await tx.exec(`DROP TABLE IF EXISTS ${table}`);
+    await tx.exec('PRAGMA user_version = 0');
+  });
+  await openAndMigrate(db, now);
+}
