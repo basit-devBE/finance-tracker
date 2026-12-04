@@ -12,8 +12,6 @@ import { TextField } from '@/components/TextField';
 import { useDb } from '@/db/DbProvider';
 import { completeOnboarding, OnboardingError } from '@/db/onboarding';
 import { useOnboardingDraft } from '@/features/onboarding/draft';
-import { StepDots } from '@/features/onboarding/StepDots';
-import { SwipeSteps } from '@/features/onboarding/SwipeSteps';
 import { colors, fonts, palette, radius, space } from '@/theme/tokens';
 
 const PROMISES = [
@@ -50,7 +48,6 @@ export default function SmsStep() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <SwipeSteps onBack={() => saving == null && router.back()}>
       <AppBar />
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -117,12 +114,10 @@ export default function SmsStep() {
           ) : null}
         </ScrollView>
         <View style={styles.bottom}>
-          <StepDots step={3} />
           <Button label="Allow SMS access" size="lg" loading={saving === 'allow'} disabled={saving != null} onPress={() => finish(true)} />
           <Button label="Not now" variant="ghost" loading={saving === 'skip'} disabled={saving != null} onPress={() => finish(false)} />
         </View>
       </KeyboardAvoidingView>
-      </SwipeSteps>
     </SafeAreaView>
   );
 }
