@@ -17,7 +17,7 @@ import { colors, fonts, palette, radius, space } from '@/theme/tokens';
 
 const PROMISES = [
   'Only messages from MTN MoMo and Telecel Cash',
-  'Nothing leaves your phone',
+  'Your messages never leave your phone',
   'You confirm each one before it’s added',
 ];
 

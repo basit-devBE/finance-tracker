@@ -13,6 +13,7 @@ import { createAccount, getAccount, removeAccount, updateAccount } from '@/db/ac
 import { accountBalance } from '@/db/balances';
 import { useDb } from '@/db/DbProvider';
 import { DataError, type AccountKind, type Provider } from '@/db/types';
+import { initialOf } from '@/lib/initial';
 import { formatCedis, parseCedis } from '@/lib/money';
 import { colors, palette, radius, space, type PaletteName } from '@/theme/tokens';
 
@@ -58,6 +59,7 @@ export default function AccountScreen() {
   const [current, setCurrent] = useState<number | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     if (isNew) return;
@@ -76,7 +78,10 @@ export default function AccountScreen() {
         setCurrent(bal);
         setLoaded(true);
       })
-      .catch((e) => console.error('Account failed to load', e));
+      .catch((e) => {
+        console.error('Account failed to load', e);
+        setLoadError(true);
+      });
   }, [db, id, isNew]);
 
   const save = async () => {
@@ -97,7 +102,7 @@ export default function AccountScreen() {
         openingBalance: opening!,
         phoneNumber: kind === 'momo' ? phoneText : null,
         holderName: kind === 'momo' || kind === 'bank' ? holderName : null,
-        initial: Array.from(name.trim())[0]?.toUpperCase(),
+        initial: initialOf(name),
       };
       if (isNew) await createAccount(db, fields);
       else await updateAccount(db, Number(id), fields);
@@ -130,6 +135,7 @@ export default function AccountScreen() {
               router.back();
             } catch (e) {
               console.error('Account failed to remove', e);
+              setErrors({ form: 'Couldn’t remove this account. Please try again.' });
             }
           },
         },
@@ -137,7 +143,18 @@ export default function AccountScreen() {
     );
   };
 
-  if (!loaded) return <SafeAreaView style={styles.safe} />;
+  if (!loaded) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <AppBar title={isNew ? 'New account' : 'Edit account'} />
+        {loadError ? (
+          <AppText muted style={styles.loadError}>
+            Couldn’t open this account. Go back and try again.
+          </AppText>
+        ) : null}
+      </SafeAreaView>
+    );
+  }
 
   const addedOn = openingAt ? new Date(openingAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
 
@@ -147,7 +164,7 @@ export default function AccountScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.head}>
-            <AccountIcon initial={Array.from(name.trim())[0]?.toUpperCase() ?? '?'} color={color} size={56} />
+            <AccountIcon initial={initialOf(name)} color={color} size={56} />
             {current != null ? (
               <View>
                 <AppText variant="caption">Balance now</AppText>
@@ -165,6 +182,7 @@ export default function AccountScreen() {
                 label={k.label}
                 selected={kind === k.kind}
                 onPress={() => {
+                  if (k.kind === kind) return; // re-tapping the current type must not wipe the network
                   setKind(k.kind);
                   setProvider(null);
                 }}
@@ -221,7 +239,6 @@ export default function AccountScreen() {
             {COLORS.map((c) => (
               <Chip
                 key={c}
-                label=" "
                 selected={color === c}
                 accessibilityLabel={`${c} colour`}
                 onPress={() => setColor(c)}
@@ -265,5 +282,6 @@ const styles = StyleSheet.create({
   sectionLabel: { marginLeft: space[1] },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   swatch: { width: 20, height: 20, borderRadius: radius.full },
+  loadError: { padding: space[6], textAlign: 'center' },
   bottom: { paddingHorizontal: space[5], paddingTop: space[2], paddingBottom: space[5], backgroundColor: colors.paper },
 });

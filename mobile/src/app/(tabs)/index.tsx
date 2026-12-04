@@ -68,7 +68,7 @@ export default function HomeScreen() {
             {now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
           </AppText>
           <AppText variant="heading" accessibilityRole="header">
-            {greeting(now)}
+            {data && !data.hasTransactions ? 'Welcome' : greeting(now)}
           </AppText>
         </View>
         <Pressable
@@ -112,12 +112,21 @@ export default function HomeScreen() {
             Get started
           </AppText>
           <Card>
-            <Step
-              done
-              title="Add your accounts"
-              subtitle={`${data.accounts.length} account${data.accounts.length === 1 ? '' : 's'} · ${formatCedis(total)}`}
-              onPress={() => router.push('/settings')}
-            />
+            {data.accounts.length > 0 ? (
+              <Step
+                done
+                title="Add your accounts"
+                subtitle={`${data.accounts.length} account${data.accounts.length === 1 ? '' : 's'} · ${formatCedis(total)}`}
+                onPress={() => router.push('/settings')}
+              />
+            ) : (
+              <Step
+                n={1}
+                title="Add an account"
+                subtitle="Where you keep your money"
+                onPress={() => router.push({ pathname: '/account/[id]', params: { id: 'new' } })}
+              />
+            )}
             <Divider />
             <Step n={2} title="Add your first expense" subtitle="Coming in the next update" />
             <Divider />
@@ -206,14 +215,16 @@ const styles = StyleSheet.create({
   step: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[5], paddingVertical: space[4] },
   num: { width: 28, height: 28, borderRadius: radius.full, backgroundColor: colors.canvas, alignItems: 'center', justifyContent: 'center' },
   numDone: { backgroundColor: palette.mint.solid },
-  // Let tiles' shadows show past the screen padding while scrolling sideways.
-  tilesScroll: { marginHorizontal: -space[5] },
-  tiles: { gap: space[3], paddingHorizontal: space[5], paddingVertical: space[2] },
+  // Horizontal ScrollViews clip their content on Android, so give the tiles' soft shadow
+  // room above and below (it extends ~12px down) and let it run past the screen padding.
+  tilesScroll: { marginHorizontal: -space[5], marginVertical: -space[4] },
+  tiles: { gap: space[3], paddingHorizontal: space[5], paddingTop: space[3], paddingBottom: space[8] },
   tile: {
     width: 148,
     gap: space[1],
     padding: space[4],
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
     backgroundColor: colors.card,
     ...shadow.md,
   },

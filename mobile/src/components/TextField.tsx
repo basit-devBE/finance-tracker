@@ -71,7 +71,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: 'transparent',
   },
-  compact: { minHeight: 40, paddingHorizontal: space[3] },
+  compact: { minHeight: 44, paddingHorizontal: space[3] }, // still a full touch target
   focused: { borderColor: colors.violet, backgroundColor: colors.card },
   errored: { borderColor: colors.dangerText },
   input: { flex: 1, fontFamily: fonts.body, fontSize: fontSize.md, color: colors.ink, paddingVertical: space[2] },

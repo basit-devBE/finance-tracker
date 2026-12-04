@@ -1,7 +1,9 @@
+import { initialOf } from '../lib/initial.ts';
 import { parseCedis } from '../lib/money.ts';
+import { normalizeGhanaPhone } from '../lib/phone.ts';
 import { createAccount, type NewAccount } from './accounts.ts';
 import type { Db } from './db.ts';
-import { getSetting } from './settings.ts';
+import { getSetting, setSetting } from './settings.ts';
 import { DataError, type AccountKind, type Provider } from './types.ts';
 
 /** One account as typed on the onboarding screen (text fields still raw). */
@@ -47,6 +49,9 @@ export function validateDraftAccounts(accounts: DraftAccount[]): Record<string, 
     if (a.balanceText.trim() !== '' && parseCedis(a.balanceText) == null) {
       errors[`${a.key}.balance`] = 'Enter an amount like 812.40';
     }
+    if (a.phoneText.trim() !== '' && normalizeGhanaPhone(a.phoneText) == null) {
+      errors[`${a.key}.phone`] = 'That doesn’t look like a Ghana phone number.';
+    }
   }
   return errors;
 }
@@ -72,7 +77,8 @@ export async function completeOnboarding(db: Db, input: OnboardingInput, now: nu
         name: a.name,
         kind: a.kind,
         provider: a.provider,
-        initial: a.initial,
+        // Custom accounts get their letter from the name they were given.
+        initial: a.key.startsWith('custom') ? initialOf(a.name) : a.initial,
         color: a.color,
         openingBalance: a.balanceText.trim() === '' ? 0 : parseCedis(a.balanceText)!,
         openingAt: now,
@@ -88,14 +94,9 @@ export async function completeOnboarding(db: Db, input: OnboardingInput, now: nu
       }
     }
 
-    const set = (key: string, value: string) =>
-      tx.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [
-        key,
-        value,
-      ]);
     const owner = input.ownerName.trim().replace(/\s+/g, ' ');
-    if (owner) await set('owner_name', owner);
-    await set('sms_opt_in', input.smsOptIn ? '1' : '0');
-    await set('onboarding_done', '1');
+    if (owner) await setSetting(tx, 'owner_name', owner);
+    await setSetting(tx, 'sms_opt_in', input.smsOptIn ? '1' : '0');
+    await setSetting(tx, 'onboarding_done', '1');
   });
 }

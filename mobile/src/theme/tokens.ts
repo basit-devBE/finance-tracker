@@ -16,6 +16,7 @@ export const colors = {
   violetText: '#6B52C9',
   positive: '#2E9E73', // money in
   dangerText: '#C2384F',
+  trackOff: '#D9D6CC', // switch track when off: visible on white cards
 } as const;
 
 /** Category / account palette: a solid colour plus a pale tint. */

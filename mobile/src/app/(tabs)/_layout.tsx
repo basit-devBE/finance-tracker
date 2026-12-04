@@ -38,7 +38,7 @@ export default function TabsLayout() {
           borderTopColor: colors.line,
           // Height and bottom padding include the system inset, so the bar clears both
           // the gesture bar and 3-button navigation on edge-to-edge Android.
-          height: 68 + insets.bottom,
+          height: 76 + insets.bottom,
           paddingTop: space[2],
           paddingBottom: insets.bottom + space[2],
           elevation: 0,
