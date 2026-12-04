@@ -78,7 +78,7 @@ export default function AccountsStep() {
                       )}
                     </View>
                     {a.enabled ? (
-                      <View style={[styles.balance, error && styles.balanceError]}>
+                      <View style={[styles.balance, !!errors[`${a.key}.balance`] && styles.balanceError]}>
                         <AppText variant="caption">GH₵</AppText>
                         <TextInput
                           value={a.balanceText}
