@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -16,18 +16,26 @@ const DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 export default function StartDayScreen() {
   const db = useDb();
   const [current, setCurrent] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // One save at a time: a quick second tap must not trigger a second router.back().
+  const saving = useRef(false);
 
   useEffect(() => {
     getMonthStartDay(db).then(setCurrent).catch((e) => console.error(e));
   }, [db]);
 
   const choose = async (day: number) => {
+    if (saving.current) return;
+    saving.current = true;
     setCurrent(day);
+    setError(null);
     try {
       await setSetting(db, 'month_start_day', String(day));
       router.back();
     } catch (e) {
       console.error('Could not save start day', e);
+      setError('Couldn’t save. Please try again.');
+      saving.current = false;
     }
   };
 
@@ -49,6 +57,11 @@ export default function StartDayScreen() {
             />
           ))}
         </View>
+        {error ? (
+          <AppText variant="label" color={colors.dangerText} accessibilityLiveRegion="polite">
+            {error}
+          </AppText>
+        ) : null}
         <AppText variant="caption">
           Days 29–31 aren’t offered because short months don’t have them. Changing the day starts carry-over
           afresh for the first new month.

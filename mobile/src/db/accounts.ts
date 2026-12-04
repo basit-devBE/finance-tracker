@@ -1,3 +1,4 @@
+import { initialOf } from '../lib/initial.ts';
 import { normalizeGhanaPhone } from '../lib/phone.ts';
 import type { Db } from './db.ts';
 import { DataError, type Account, type AccountKind, type Provider } from './types.ts';
@@ -53,8 +54,7 @@ export async function createAccount(db: Db, input: NewAccount, now: number = Dat
           input.provider ?? null,
           phone,
           input.holderName?.trim() || null,
-          // Array.from splits by code point, so an emoji name doesn't become half a character.
-          (input.initial ?? Array.from(input.name.trim())[0]).toUpperCase(),
+          (input.initial ?? initialOf(input.name)).toUpperCase(),
           input.color ?? 'violet',
           input.openingBalance,
           input.openingAt ?? now,

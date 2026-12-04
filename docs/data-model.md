@@ -172,6 +172,7 @@ Saved whenever the user taps **"This was a transfer to/from …"**, so the same 
 | `onboarding_done` | `0` | |
 | `owner_name` | — | The user's own name as it appears on MoMo ("ABDUL …"). Received SMS **from yourself** are recognised as transfers. Asked for on the Allow SMS screen. |
 | `month_start_day` | `1` | 1–28 |
+| `sms_opt_in` | `0` | Tapped **Allow SMS access** during onboarding. No Android permission is granted yet; Phase 7 asks for it when SMS reading arrives, and only then sets `sms_enabled`. |
 | `sms_enabled` | `0` | |
 | `sms_enabled_at` | — | When SMS was switched on. Auto-add never applies to older messages. |
 | `sms_auto_add` | `0` | |

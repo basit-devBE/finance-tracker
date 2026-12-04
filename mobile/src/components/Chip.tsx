@@ -12,7 +12,8 @@ export function Chip({
   left,
   accessibilityLabel,
 }: {
-  label: string;
+  /** Omit for an icon/colour-only chip (then accessibilityLabel is required). */
+  label?: string;
   selected?: boolean;
   onPress: () => void;
   left?: ReactNode;
@@ -26,9 +27,11 @@ export function Chip({
       onPress={onPress}
       style={({ pressed }) => [styles.chip, selected && styles.selected, pressed && styles.pressed]}>
       {left}
-      <AppText variant="label" color={selected ? colors.onInk : colors.ink}>
-        {label}
-      </AppText>
+      {label ? (
+        <AppText variant="label" color={selected ? colors.onInk : colors.ink}>
+          {label}
+        </AppText>
+      ) : null}
     </Pressable>
   );
 }
@@ -38,7 +41,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[1],
-    minHeight: 40,
+    minHeight: 44, // touch target
     paddingHorizontal: space[4],
     borderRadius: radius.full,
     backgroundColor: colors.canvas,
