@@ -16,7 +16,7 @@ export function ComingSoon({ mood = 'okay', message, phase }: Props) {
     <View style={styles.card}>
       <Pebble mood={mood} size={56} />
       <View style={styles.text}>
-        <AppText variant="bodyStrong">{message}</AppText>
+        <AppText>{message}</AppText>
         <AppText variant="caption">{phase}</AppText>
       </View>
     </View>
@@ -28,8 +28,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[4],
-    padding: space[5],
-    borderRadius: radius.lg,
+    paddingVertical: space[5],
+    paddingHorizontal: space[6],
+    borderRadius: radius.card,
+    borderCurve: 'continuous', // smoother "squircle" corners where supported
     backgroundColor: colors.card,
     ...shadow.md,
   },

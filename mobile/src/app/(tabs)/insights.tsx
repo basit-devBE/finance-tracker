@@ -45,6 +45,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space[2],
     paddingVertical: space[4],
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
   },
 });

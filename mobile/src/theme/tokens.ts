@@ -47,6 +47,8 @@ export const radius = {
   md: 16,
   lg: 24,
   xl: 32,
+  /** Every card and panel. Softer than the mockups' 24px, which read too square on the phone. */
+  card: 32,
   full: 999,
 } as const;
 
