@@ -39,6 +39,17 @@ function validate(b: BudgetInput) {
   }
 }
 
+/** A budget made any time on a period's first day counts as covering the whole period. */
+function coveredWholePeriod(budget: Budget, p: Period): boolean {
+  const s = p.start;
+  const endOfFirstDay = new Date(s.getFullYear(), s.getMonth(), s.getDate() + 1).getTime();
+  return budget.created_at < endOfFirstDay;
+}
+
+/**
+ * Carry into period `p` (spec §3.6). Uses the row for exactly the previous period; if the
+ * start day was changed since, there is no such row and carry resets to 0 (spec §3.6).
+ */
 async function carryFor(tx: Db, budget: Budget, p: Period, startDay: number) {
   const prev = previousPeriod(p, startDay);
   const prevRow = await tx.first<BudgetPeriodRow>(
@@ -49,46 +60,49 @@ async function carryFor(tx: Db, budget: Budget, p: Period, startDay: number) {
     rollover: budget.rollover === 1,
     previous: prevRow,
     previousSpent: prevRow ? await categorySpent(tx, budget.category_id, prev.start.getTime(), prev.end.getTime()) : 0,
-    previousCovered: budget.created_at <= prev.start.getTime(),
+    previousCovered: coveredWholePeriod(budget, prev),
     amount: budget.amount,
   });
 }
 
 /**
- * Open `budget_periods` rows for every budget up to the current period (spec §2.4b, §3.6).
- * Rows are frozen once opened, except the current row's carry during the grace window.
+ * Open `budget_periods` rows for every budget up to and including the current period
+ * (spec §2.4b, §3.6). Rows are frozen once opened, except the current row's carry during the
+ * grace window.
+ *
+ * Robust to the start day changing and to the phone clock moving backwards: only rows before
+ * the current period are used to find where to resume, and the current row is always ensured.
  */
 export async function ensureBudgetPeriods(db: Db, now: Date, startDay: number): Promise<void> {
   await db.transaction(async (tx) => {
     const current = periodFor(now, startDay);
     const budgets = await tx.all<Budget>('SELECT * FROM budgets');
     for (const budget of budgets) {
-      const last = await tx.first<{ start: number }>(
-        'SELECT MAX(period_start) AS start FROM budget_periods WHERE budget_id = ?',
-        [budget.id],
-      );
-      // Where to start opening rows: after the last row, but at most MAX_PERIODS_BACK ago,
+      const open = async (p: Period) => {
+        await tx.run(
+          'INSERT OR IGNORE INTO budget_periods (budget_id, period_start, amount, carry) VALUES (?, ?, ?, ?)',
+          [budget.id, p.start.getTime(), budget.amount, await carryFor(tx, budget, p, startDay)],
+        );
+      };
+
+      // Fill missed periods between the last row and now: never more than MAX_PERIODS_BACK,
       // and never before the period the budget was created in.
+      const last = await tx.first<{ start: number | null }>(
+        'SELECT MAX(period_start) AS start FROM budget_periods WHERE budget_id = ? AND period_start < ?',
+        [budget.id, current.start.getTime()],
+      );
       let earliest = periodFor(new Date(budget.created_at), startDay);
       let floor = current;
       for (let i = 1; i < MAX_PERIODS_BACK; i++) floor = previousPeriod(floor, startDay);
       if (floor.start > earliest.start) earliest = floor;
       let p = last?.start != null ? nextPeriod(periodFor(new Date(last.start), startDay), startDay) : earliest;
       if (p.start < earliest.start) p = earliest;
+      for (; p.start < current.start; p = nextPeriod(p, startDay)) await open(p);
 
-      while (p.start <= current.start) {
-        const carry = await carryFor(tx, budget, p, startDay);
-        await tx.run(
-          'INSERT OR IGNORE INTO budget_periods (budget_id, period_start, amount, carry) VALUES (?, ?, ?, ?)',
-          [budget.id, p.start.getTime(), budget.amount, carry],
-        );
-        p = nextPeriod(p, startDay);
-      }
-
+      await open(current);
       if (daysElapsed(current, now) <= CARRY_GRACE_DAYS) {
-        const carry = await carryFor(tx, budget, current, startDay);
         await tx.run('UPDATE budget_periods SET carry = ? WHERE budget_id = ? AND period_start = ?', [
-          carry,
+          await carryFor(tx, budget, current, startDay),
           budget.id,
           current.start.getTime(),
         ]);
@@ -98,8 +112,9 @@ export async function ensureBudgetPeriods(db: Db, now: Date, startDay: number): 
 }
 
 /**
- * Create or change the budget for a category. A new amount applies to the current period
- * onwards; closed periods keep the amount they had.
+ * Create or change the budget for a category. Fields left undefined keep their current
+ * value (new budgets: warn 80%, rollover off). A new amount or rollover setting applies to
+ * the current period onwards; missed and closed periods keep the values they had.
  */
 export async function upsertBudget(db: Db, input: BudgetInput, now: Date = new Date()): Promise<Budget> {
   validate(input);
@@ -109,16 +124,30 @@ export async function upsertBudget(db: Db, input: BudgetInput, now: Date = new D
     if (!cat || cat.kind !== 'expense' || cat.hidden || cat.archived_at != null) {
       throw new DataError('invalid_category', 'Budgets are for spending categories.', 'categoryId');
     }
-    const t = now.getTime();
-    await tx.run(
-      `INSERT INTO budgets (category_id, amount, warn_pct, rollover, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(category_id) DO UPDATE SET amount = excluded.amount, warn_pct = excluded.warn_pct,
-         rollover = excluded.rollover, updated_at = excluded.updated_at`,
-      [input.categoryId, input.amount, input.warnPct === undefined ? 80 : input.warnPct, input.rollover ? 1 : 0, t, t],
-    );
-    const budget = (await tx.first<Budget>('SELECT * FROM budgets WHERE category_id = ?', [input.categoryId]))!;
+    // Open any missed periods with the OLD settings before changing anything.
     await ensureBudgetPeriods(tx, now, startDay);
+
+    const existing = await tx.first<Budget>('SELECT * FROM budgets WHERE category_id = ?', [input.categoryId]);
+    // Note: warn_pct null means "warning off", so don't use ?? on it.
+    const warnPct = input.warnPct !== undefined ? input.warnPct : existing ? existing.warn_pct : 80;
+    const rollover = input.rollover !== undefined ? (input.rollover ? 1 : 0) : existing ? existing.rollover : 0;
+    const t = now.getTime();
+    if (existing) {
+      await tx.run('UPDATE budgets SET amount = ?, warn_pct = ?, rollover = ?, updated_at = ? WHERE id = ?', [
+        input.amount,
+        warnPct,
+        rollover,
+        t,
+        existing.id,
+      ]);
+    } else {
+      await tx.run(
+        'INSERT INTO budgets (category_id, amount, warn_pct, rollover, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [input.categoryId, input.amount, warnPct, rollover, t, t],
+      );
+    }
+    const budget = (await tx.first<Budget>('SELECT * FROM budgets WHERE category_id = ?', [input.categoryId]))!;
+    await ensureBudgetPeriods(tx, now, startDay); // creates the current row for a new budget
     await tx.run('UPDATE budget_periods SET amount = ? WHERE budget_id = ? AND period_start = ?', [
       budget.amount,
       budget.id,

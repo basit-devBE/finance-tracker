@@ -1,42 +1,51 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
-import { createQueue, inlineTransactions, type BindValue, type Db } from '../../src/db/db.ts';
+import { createQueue, makeDb, type BindValue, type Db } from '../../src/db/db.ts';
 import { openAndMigrate } from '../../src/db/migrate.ts';
 
-/** The app's `Db` interface on Node's built-in SQLite, for tests. Same SQL, same triggers. */
-export function nodeDb(path = ':memory:'): Db & { raw: DatabaseSync } {
+/**
+ * The app's `Db` interface on Node's built-in SQLite, for tests: same SQL, same triggers,
+ * same queue (`makeDb`) as the phone. Raw operations yield to the event loop first, so
+ * async interleaving is as realistic as on the phone.
+ */
+export function nodeDb(path = ':memory:', queue = createQueue()): Db & { raw: DatabaseSync } {
   const raw = new DatabaseSync(path);
-  const enqueue = createQueue();
+  const tick = () => new Promise<void>((r) => setImmediate(r));
   const args = (params: BindValue[] = []) => params as SQLInputValue[];
-  const base = {
-    exec: async (sql: string) => {
-      raw.exec(sql);
+  const db = makeDb(
+    {
+      exec: async (sql: string) => {
+        await tick();
+        raw.exec(sql);
+      },
+      run: async (sql: string, params?: BindValue[]) => {
+        await tick();
+        const r = raw.prepare(sql).run(...args(params));
+        return { lastInsertRowId: Number(r.lastInsertRowid), changes: Number(r.changes) };
+      },
+      all: async <T,>(sql: string, params?: BindValue[]) => {
+        await tick();
+        return raw.prepare(sql).all(...args(params)) as T[];
+      },
+      first: async <T,>(sql: string, params?: BindValue[]) => {
+        await tick();
+        return (raw.prepare(sql).get(...args(params)) as T | undefined) ?? null;
+      },
     },
-    run: async (sql: string, params?: BindValue[]) => {
-      const r = raw.prepare(sql).run(...args(params));
-      return { lastInsertRowId: Number(r.lastInsertRowid), changes: Number(r.changes) };
+    async <T,>(body: () => Promise<T>) => {
+      raw.exec('BEGIN');
+      try {
+        const result = await body();
+        raw.exec('COMMIT');
+        return result;
+      } catch (e) {
+        raw.exec('ROLLBACK');
+        throw e;
+      }
     },
-    all: async <T,>(sql: string, params?: BindValue[]) => raw.prepare(sql).all(...args(params)) as T[],
-    first: async <T,>(sql: string, params?: BindValue[]) =>
-      (raw.prepare(sql).get(...args(params)) as T | undefined) ?? null,
-  };
-  const inTx = inlineTransactions(base);
-  return {
-    ...base,
-    raw,
-    transaction: <T,>(fn: (tx: Db) => Promise<T>) =>
-      enqueue(async () => {
-        raw.exec('BEGIN');
-        try {
-          const result = await fn(inTx);
-          raw.exec('COMMIT');
-          return result;
-        } catch (e) {
-          raw.exec('ROLLBACK');
-          throw e;
-        }
-      }),
-  };
+    queue,
+  );
+  return Object.assign(db, { raw });
 }
 
 /** A migrated, seeded in-memory database. */

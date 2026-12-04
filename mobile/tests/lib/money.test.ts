@@ -16,7 +16,9 @@ describe('parseCedis', () => {
   ];
   for (const [input, want] of ok) test(`"${input}" → ${want}`, () => assert.equal(parseCedis(input), want));
 
-  for (const bad of ['', ' ', '-5', '1.234', 'abc', '1e3', '.5', '12.5.1']) {
+  test('"12,345" is a valid thousands separator', () => assert.equal(parseCedis('12,345'), 1234500));
+
+  for (const bad of ['', ' ', '-5', '1.234', 'abc', '1e3', '.5', '12.5.1', '1,2,3', '12,34', ',123']) {
     test(`rejects "${bad}"`, () => assert.equal(parseCedis(bad), null));
   }
 

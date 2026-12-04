@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 
-import { createAccount, removeAccount } from '../../src/db/accounts.ts';
+import { createAccount, removeAccount, updateAccount } from '../../src/db/accounts.ts';
 import { accountBalance, allBalances } from '../../src/db/balances.ts';
 import { createCategory, getSystemCategory, listCategories, removeCategory } from '../../src/db/categories.ts';
-import type { Db } from '../../src/db/db.ts';
+import { createQueue, type Db } from '../../src/db/db.ts';
 import {
   createTransaction,
   deleteTransaction,
@@ -14,7 +14,8 @@ import {
 } from '../../src/db/transactions.ts';
 import { periodTotals } from '../../src/db/totals.ts';
 import { DataError } from '../../src/db/types.ts';
-import { at, c, freshDb } from '../helpers/nodeDb.ts';
+import { at, c, freshDb, nodeDb } from '../helpers/nodeDb.ts';
+import { openAndMigrate } from '../../src/db/migrate.ts';
 
 let db: Db;
 let mtn: number, telecel: number, gcb: number;
@@ -243,4 +244,86 @@ test('a failed write rolls back everything in it', async () => {
 test('concurrent writes are serialised, not interleaved', async () => {
   await Promise.all(Array.from({ length: 20 }, (_, i) => expense({ amount: 100 + i })));
   assert.equal((await db.first<{ n: number }>('SELECT COUNT(*) n FROM transactions'))?.n, 20);
+});
+
+describe('QA round 1 regressions', () => {
+  const code = (c2: string) => (e: unknown) => e instanceof DataError && e.code === c2;
+
+  test('archived categories are refused for new entries (should-fix 5)', async () => {
+    const fun = (await listCategories(db)).find((x) => x.name === 'Fun')!.id;
+    await expense({ categoryId: fun });
+    assert.equal(await removeCategory(db, fun), 'archived');
+    await assert.rejects(expense({ categoryId: fun }), code('category_archived'));
+  });
+
+  test('old entries on an archived account or category can still be edited (should-fix 5)', async () => {
+    const t = await expense({ accountId: telecel, payee: 'Akosua' });
+    await removeAccount(db, telecel);
+    await removeCategory(db, food);
+    const edited = await updateTransaction(db, t.id, { note: 'Lunch money' });
+    assert.equal(edited.note, 'Lunch money');
+    // …but moving it ONTO an archived account is refused
+    const transport = (await listCategories(db)).find((x) => x.name === 'Transport')!.id;
+    const t2 = await expense({ accountId: gcb, categoryId: transport });
+    await assert.rejects(updateTransaction(db, t2.id, { accountId: telecel }), code('account_archived'));
+  });
+
+  test('archiving a category forgets its payee rules', async () => {
+    await expense({ payee: 'KFC Osu' });
+    await removeCategory(db, food);
+    assert.equal((await db.first<{ n: number }>('SELECT COUNT(*) n FROM payee_rules'))?.n, 0);
+  });
+
+  test('filtering by Fees & charges finds payments that carried fees', async () => {
+    const feesCat = await getSystemCategory(db, 'fees');
+    await expense({ payee: 'With fee', fee: c(1) });
+    await expense({ payee: 'No fee' });
+    const list = await listTransactions(db, { categoryId: feesCat.id });
+    assert.deepEqual(list.map((t) => t.payee), ['With fee']);
+  });
+
+  test('editing the opening balance and date changes the balance', async () => {
+    await expense({ accountId: gcb, amount: c(40), occurredAt: at(2026, 12, 5) });
+    assert.equal(await accountBalance(db, gcb), c(3100));
+    await updateAccount(db, gcb, { openingBalance: c(3000), openingAt: at(2026, 12, 10) });
+    assert.equal(await accountBalance(db, gcb), c(3000)); // the 5 Dec expense is now before opening
+  });
+
+  test('removing a missing account is an error, not "deleted"', () =>
+    assert.rejects(removeAccount(db, 9999), code('not_found')));
+
+  test('reads wait for an open transaction instead of seeing uncommitted rows (should-fix 4)', async () => {
+    const seen: number[] = [];
+    const tx = db.transaction(async (t) => {
+      await t.run('INSERT INTO settings (key, value) VALUES (?, ?)', ['probe', '1']);
+      await new Promise((r) => setTimeout(r, 20));
+      await t.run('DELETE FROM settings WHERE key = ?', ['probe']);
+    });
+    const read = db.first<{ n: number }>("SELECT COUNT(*) n FROM settings WHERE key = 'probe'").then((r) => seen.push(r!.n));
+    await Promise.all([tx, read]);
+    assert.deepEqual(seen, [0]);
+  });
+
+  test('a write outside a transaction can’t be swallowed by someone else’s rollback (should-fix 4)', async () => {
+    const failing = db.transaction(async (t) => {
+      await t.run('INSERT INTO settings (key, value) VALUES (?, ?)', ['a', '1']);
+      await new Promise((r) => setTimeout(r, 20));
+      throw new Error('boom');
+    });
+    const standalone = db.run('INSERT INTO settings (key, value) VALUES (?, ?)', ['b', '1']);
+    await assert.rejects(failing);
+    await standalone;
+    const keys = await db.all<{ key: string }>("SELECT key FROM settings WHERE key IN ('a', 'b')");
+    assert.deepEqual(keys.map((k) => k.key), ['b']);
+  });
+
+  test('calling the OUTER db inside a transaction is reported (should-fix 3)', async () => {
+    const warnings: string[] = [];
+    const db2 = nodeDb(':memory:', createQueue(30, (m) => warnings.push(m)));
+    await openAndMigrate(db2);
+    void db2.transaction(() => db2.first('SELECT 1')); // deadlocks by design: never awaited
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /tx handle/);
+  });
 });

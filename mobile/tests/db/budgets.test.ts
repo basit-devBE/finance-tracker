@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 
 import { createAccount } from '../../src/db/accounts.ts';
-import { budgetOverview, ensureBudgetPeriods, upsertBudget, usualCategorySpend } from '../../src/db/budgets.ts';
+import { budgetOverview, deleteBudget, ensureBudgetPeriods, upsertBudget, usualCategorySpend } from '../../src/db/budgets.ts';
 import { listCategories } from '../../src/db/categories.ts';
 import type { Db } from '../../src/db/db.ts';
 import { setSetting } from '../../src/db/settings.ts';
@@ -111,8 +111,11 @@ describe('rollover (spec §3.6)', () => {
   test('opens at most 12 periods back after a long gap', async () => {
     await upsertBudget(db, { categoryId: cat.Food, amount: c(900) }, D(2024, 1, 1));
     await ensureBudgetPeriods(db, D(2026, 12, 18), 1);
-    const n = await db.first<{ n: number }>('SELECT COUNT(*) n FROM budget_periods');
-    assert.ok((n?.n ?? 0) <= 13, `opened ${n?.n} rows`);
+    // The month it was created in, plus exactly 12 months up to now; nothing in between.
+    const rows = await db.all<{ period_start: number }>('SELECT period_start FROM budget_periods ORDER BY period_start');
+    assert.equal(rows.length, 1 + 12);
+    assert.equal(rows[0].period_start, new Date(2024, 0, 1).getTime());
+    assert.equal(rows[1].period_start, new Date(2026, 0, 1).getTime());
   });
 });
 
@@ -141,4 +144,71 @@ test('"You usually spend about…" uses the last 3 months with spending', async 
   await spend('Food', 840, at(2026, 11, 10));
   assert.equal(await usualCategorySpend(db, cat.Food, D(2026, 12, 18)), c(840));
   assert.equal(await usualCategorySpend(db, cat.Fun, D(2026, 12, 18)), null);
+});
+
+describe('QA round 1 regressions', () => {
+  test('changing the start day after budgets exist keeps them visible (blocker)', async () => {
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900), rollover: true }, D(2026, 10, 1));
+    await budgetOverview(db, D(2026, 12, 1)); // rows keyed to day 1
+    await setSetting(db, 'month_start_day', '25');
+    await spend('Food', 100, at(2026, 12, 10));
+    const o = await budgetOverview(db, D(2026, 12, 18));
+    assert.equal(o.hasBudgets, true);
+    assert.equal(o.plan, c(900)); // carry resets after a start-day change
+    assert.equal(o.lines[0].spent, c(100));
+    assert.equal(o.periodName, 'December');
+  });
+
+  test('phone clock moved back: the current period still has its budget', async () => {
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900) }, D(2026, 10, 1));
+    await budgetOverview(db, D(2027, 2, 10)); // clock was wrong, in the future
+    const o = await budgetOverview(db, D(2026, 12, 18));
+    assert.equal(o.hasBudgets, true);
+    assert.equal(o.plan, c(900));
+  });
+
+  test('missed months keep their OLD amount when the budget is changed later (should-fix 2)', async () => {
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900) }, D(2026, 9, 1)); // only Sep opened
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(1500), rollover: true }, D(2026, 12, 10));
+    const rows = await db.all<{ amount: number; carry: number }>('SELECT amount, carry FROM budget_periods ORDER BY period_start');
+    assert.deepEqual(rows.map((r) => [r.amount, r.carry]), [
+      [c(900), 0], [c(900), 0], [c(900), 0], [c(1500), 0], // Sep, Oct, Nov at 900, no rollover then
+    ]);
+    assert.equal((await budgetOverview(db, D(2026, 12, 18))).plan, c(1500));
+  });
+
+  test('turning rollover on in the first 3 days carries last month’s leftover (capped)', async () => {
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900) }, D(2026, 10, 1));
+    await budgetOverview(db, D(2026, 11, 15));
+    await spend('Food', 600, at(2026, 11, 10));
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900), rollover: true }, D(2026, 12, 2));
+    assert.equal((await budgetOverview(db, D(2026, 12, 18))).lines[0].carry, c(300));
+  });
+
+  test('rollover off during the grace window keeps carry at 0', async () => {
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900) }, D(2026, 10, 1));
+    await budgetOverview(db, D(2026, 11, 15));
+    assert.equal((await budgetOverview(db, D(2026, 12, 2))).lines[0].carry, 0);
+  });
+
+  test('editing only the amount keeps rollover and warning settings (should-fix 6)', async () => {
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900), rollover: true, warnPct: null }, D(2026, 12, 1));
+    const b = await upsertBudget(db, { categoryId: cat.Food, amount: c(1000) }, D(2026, 12, 5));
+    assert.deepEqual([b.amount, b.rollover, b.warn_pct], [c(1000), 1, null]);
+  });
+
+  test('a budget created on the first day of a month covers that month', async () => {
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900), rollover: true }, D(2026, 11, 1, 9));
+    await spend('Food', 700, at(2026, 11, 20));
+    assert.equal((await budgetOverview(db, D(2026, 12, 18))).lines[0].carry, c(200));
+  });
+
+  test('deleting a budget or its category removes its period rows', async () => {
+    const b = await upsertBudget(db, { categoryId: cat.Food, amount: c(900) }, D(2026, 12, 1));
+    await deleteBudget(db, b.id);
+    assert.equal((await db.first<{ n: number }>('SELECT COUNT(*) n FROM budget_periods'))?.n, 0);
+    await upsertBudget(db, { categoryId: cat.Health, amount: c(100) }, D(2026, 12, 1));
+    await db.run('DELETE FROM categories WHERE id = ?', [cat.Health]);
+    assert.equal((await db.first<{ n: number }>('SELECT COUNT(*) n FROM budget_periods'))?.n, 0);
+  });
 });

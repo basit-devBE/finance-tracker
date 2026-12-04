@@ -53,7 +53,8 @@ export async function createAccount(db: Db, input: NewAccount, now: number = Dat
           input.provider ?? null,
           phone,
           input.holderName?.trim() || null,
-          (input.initial ?? input.name.trim()[0]).toUpperCase(),
+          // Array.from splits by code point, so an emoji name doesn't become half a character.
+          (input.initial ?? Array.from(input.name.trim())[0]).toUpperCase(),
           input.color ?? 'violet',
           input.openingBalance,
           input.openingAt ?? now,
@@ -127,6 +128,8 @@ export async function updateAccount(db: Db, id: number, patch: AccountPatch, now
 /** Delete if nothing references it, otherwise archive (spec §3.11). */
 export async function removeAccount(db: Db, id: number, now: number = Date.now()): Promise<'deleted' | 'archived'> {
   return db.transaction(async (tx) => {
+    const exists = await tx.first<{ id: number }>('SELECT id FROM accounts WHERE id = ?', [id]);
+    if (!exists) throw new DataError('not_found', 'Account not found.');
     const used = await tx.first<{ n: number }>(
       'SELECT COUNT(*) AS n FROM transactions WHERE account_id = ? OR to_account_id = ?',
       [id, id],

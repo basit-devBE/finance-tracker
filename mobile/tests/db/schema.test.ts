@@ -47,19 +47,24 @@ test('a database from a newer app version is refused', async () => {
   await assert.rejects(openAndMigrate(db), NewerDatabaseError);
 });
 
-test('a failed migration rolls back completely', async () => {
+test('a migration that fails half-way rolls back completely', async () => {
   const db = nodeDb();
-  await db.exec('CREATE TABLE accounts (x INTEGER)'); // makes migration 1 fail half-way
+  // payee_rules is created near the END of migration 1, so most of it runs before failing.
+  await db.exec('CREATE TABLE payee_rules (x INTEGER)');
   await assert.rejects(openAndMigrate(db));
   assert.equal(await schemaVersion(db), 0);
-  const t = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'categories'");
+  const t = await db.first<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('accounts', 'categories', 'transactions', 'budgets')",
+  );
   assert.equal(t?.n, 0);
 });
 
-test('settings: set, overwrite, and bad month_start_day falls back to 1', async () => {
+test('settings: month_start_day is validated; a bad stored value falls back to 1', async () => {
   const db = await freshDb();
   await setSetting(db, 'month_start_day', '25');
   assert.equal(await getMonthStartDay(db), 25);
-  await setSetting(db, 'month_start_day', '31');
+  await assert.rejects(setSetting(db, 'month_start_day', '31'));
+  assert.equal(await getMonthStartDay(db), 25);
+  await db.run("UPDATE settings SET value = 'junk' WHERE key = 'month_start_day'");
   assert.equal(await getMonthStartDay(db), 1);
 });

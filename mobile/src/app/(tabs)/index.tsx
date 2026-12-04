@@ -14,6 +14,7 @@ export default function HomeScreen() {
   const db = useDb();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [categoryCount, setCategoryCount] = useState<number | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Phase 2 check: real numbers from the on-device database.
   useEffect(() => {
@@ -24,7 +25,10 @@ export default function HomeScreen() {
         setOverview(o);
         setCategoryCount(cats.length);
       })
-      .catch((e) => console.error('Home failed to load', e));
+      .catch((e) => {
+        console.error('Home failed to load', e);
+        if (alive) setLoadFailed(true);
+      });
     return () => {
       alive = false;
     };
@@ -69,7 +73,11 @@ export default function HomeScreen() {
       <View style={styles.pills}>
         <View style={[styles.pill, styles.pillLime]}>
           <AppText variant="label">
-            {categoryCount == null ? 'Opening database…' : `Database ready · ${categoryCount} categories`}
+            {loadFailed
+              ? 'Couldn’t load your data. Close and reopen the app.'
+              : categoryCount == null
+                ? 'Opening database…'
+                : `Database ready · ${categoryCount} categories`}
           </AppText>
         </View>
       </View>

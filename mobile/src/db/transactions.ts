@@ -30,7 +30,13 @@ type Options = {
 
 const nonNegativeInt = (n: number) => Number.isInteger(n) && n >= 0;
 
-async function validate(tx: Db, t: TransactionInput, { allowHidden = false }: Options) {
+/**
+ * `previous` is the stored row when editing. Archived accounts/categories (and hidden
+ * categories) are refused only when newly chosen, so old entries that use them stay editable.
+ */
+async function validate(tx: Db, t: TransactionInput, { allowHidden = false }: Options, previous?: Transaction) {
+  const isNew = (field: 'account_id' | 'to_account_id' | 'category_id', value: number | null | undefined) =>
+    !previous || previous[field] !== (value ?? null);
   if (!Number.isInteger(t.amount) || t.amount <= 0) {
     throw new DataError('invalid_amount', 'Enter an amount above zero.', 'amount');
   }
@@ -41,7 +47,9 @@ async function validate(tx: Db, t: TransactionInput, { allowHidden = false }: Op
 
   const account = await tx.first<Account>('SELECT * FROM accounts WHERE id = ?', [t.accountId]);
   if (!account) throw new DataError('account_missing', 'Pick an account.', 'accountId');
-  if (account.archived_at != null) throw new DataError('account_archived', 'That account is archived.', 'accountId');
+  if (account.archived_at != null && isNew('account_id', t.accountId)) {
+    throw new DataError('account_archived', 'That account is archived.', 'accountId');
+  }
 
   if (t.kind === 'transfer') {
     if (t.categoryId != null) throw new DataError('transfer_category', 'Transfers don’t have a category.', 'categoryId');
@@ -51,7 +59,9 @@ async function validate(tx: Db, t: TransactionInput, { allowHidden = false }: Op
     }
     const to = await tx.first<Account>('SELECT * FROM accounts WHERE id = ?', [t.toAccountId]);
     if (!to) throw new DataError('to_account_missing', 'Pick where the money went.', 'toAccountId');
-    if (to.archived_at != null) throw new DataError('account_archived', 'That account is archived.', 'toAccountId');
+    if (to.archived_at != null && isNew('to_account_id', t.toAccountId)) {
+      throw new DataError('account_archived', 'That account is archived.', 'toAccountId');
+    }
     return;
   }
 
@@ -60,7 +70,12 @@ async function validate(tx: Db, t: TransactionInput, { allowHidden = false }: Op
   const cat = await tx.first<Category>('SELECT * FROM categories WHERE id = ?', [t.categoryId]);
   if (!cat) throw new DataError('category_missing', 'Pick a category.', 'categoryId');
   if (cat.kind !== t.kind) throw new DataError('category_kind', `That’s not an ${t.kind} category.`, 'categoryId');
-  if (cat.hidden && !allowHidden) throw new DataError('category_hidden', 'Pick a category.', 'categoryId');
+  if (cat.hidden && !allowHidden && isNew('category_id', t.categoryId)) {
+    throw new DataError('category_hidden', 'Pick a category.', 'categoryId');
+  }
+  if (cat.archived_at != null && isNew('category_id', t.categoryId)) {
+    throw new DataError('category_archived', 'That category is archived.', 'categoryId');
+  }
 }
 
 async function feesCategoryId(tx: Db): Promise<number> {
@@ -164,7 +179,7 @@ export async function updateTransaction(
       payee: 'payee' in patch ? patch.payee : cur.payee,
       note: 'note' in patch ? patch.note : cur.note,
     };
-    await validate(tx, merged, options);
+    await validate(tx, merged, options, cur);
 
     await tx.run(
       `UPDATE transactions SET kind = ?, amount = ?, account_id = ?, to_account_id = ?, category_id = ?,
@@ -263,8 +278,10 @@ export function listTransactions(
     params.push(filter.accountId, filter.accountId);
   }
   if (filter.categoryId != null) {
-    where.push('t.category_id = ?');
-    params.push(filter.categoryId);
+    // Also match payments whose fee rows are in this category, so filtering by
+    // Fees & charges shows the payments that carried fees (fee rows are never listed alone).
+    where.push('(t.category_id = ? OR EXISTS (SELECT 1 FROM transactions f WHERE f.parent_id = t.id AND f.category_id = ?))');
+    params.push(filter.categoryId, filter.categoryId);
   }
   if (filter.kind) {
     where.push('t.kind = ?');
