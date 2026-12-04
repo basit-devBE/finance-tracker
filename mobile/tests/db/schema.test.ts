@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { NewerDatabaseError, openAndMigrate, schemaVersion } from '../../src/db/migrate.ts';
+import { CONNECTION_PRAGMAS, LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../src/db/schema.ts';
+import { SEED_CATEGORIES } from '../../src/db/seed.ts';
+import { getMonthStartDay, getSetting, setSetting } from '../../src/db/settings.ts';
+import { freshDb, nodeDb } from '../helpers/nodeDb.ts';
+
+const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+test('schema.ts matches the SQL in docs/data-model.md exactly', () => {
+  const doc = readFileSync(new URL('../../../docs/data-model.md', import.meta.url), 'utf8');
+  const blocks = [...doc.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]);
+  assert.equal(norm(CONNECTION_PRAGMAS), norm(blocks[0]));
+  assert.equal(norm(MIGRATIONS[0]), norm(blocks[1].replace('PRAGMA user_version = 1;', '')));
+});
+
+test('fresh database migrates to the latest version and seeds categories and settings', async () => {
+  const db = await freshDb();
+  assert.equal(await schemaVersion(db), LATEST_SCHEMA_VERSION);
+  const cats = await db.all<{ n: number }>('SELECT COUNT(*) AS n FROM categories');
+  assert.equal(cats[0].n, SEED_CATEGORIES.length);
+  const sys = await db.all<{ system_key: string }>('SELECT system_key FROM categories WHERE system_key IS NOT NULL ORDER BY system_key');
+  assert.deepEqual(sys.map((r) => r.system_key), ['adjustment_in', 'adjustment_out', 'fees', 'received', 'sending']);
+  assert.equal(await getMonthStartDay(db), 1);
+  assert.equal(await getSetting(db, 'onboarding_done'), '0');
+});
+
+test('reopening an up-to-date database changes nothing (no duplicate seed)', async () => {
+  const db = await freshDb();
+  await openAndMigrate(db);
+  const cats = await db.first<{ n: number }>('SELECT COUNT(*) AS n FROM categories');
+  assert.equal(cats?.n, SEED_CATEGORIES.length);
+});
+
+test('foreign keys are enforced on the connection', async () => {
+  const db = await freshDb();
+  const fk = await db.first<{ foreign_keys: number }>('PRAGMA foreign_keys');
+  assert.equal(fk?.foreign_keys, 1);
+});
+
+test('a database from a newer app version is refused', async () => {
+  const db = nodeDb();
+  await db.exec(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION + 1}`);
+  await assert.rejects(openAndMigrate(db), NewerDatabaseError);
+});
+
+test('a failed migration rolls back completely', async () => {
+  const db = nodeDb();
+  await db.exec('CREATE TABLE accounts (x INTEGER)'); // makes migration 1 fail half-way
+  await assert.rejects(openAndMigrate(db));
+  assert.equal(await schemaVersion(db), 0);
+  const t = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'categories'");
+  assert.equal(t?.n, 0);
+});
+
+test('settings: set, overwrite, and bad month_start_day falls back to 1', async () => {
+  const db = await freshDb();
+  await setSetting(db, 'month_start_day', '25');
+  assert.equal(await getMonthStartDay(db), 25);
+  await setSetting(db, 'month_start_day', '31');
+  assert.equal(await getMonthStartDay(db), 1);
+});

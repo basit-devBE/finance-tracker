@@ -11,10 +11,19 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
+import { DbProvider } from '@/db/DbProvider';
 import { colors } from '@/theme/tokens';
 
-// Keep the splash screen up until fonts are ready, so text never flashes in the wrong face.
+// Keep the splash screen up until fonts and the database are ready, so nothing flashes.
 SplashScreen.preventAutoHideAsync();
+
+/** Rendered only once the database has opened and migrated (inside DbProvider). */
+function HideSplash() {
+  useEffect(() => {
+    SplashScreen.hideAsync();
+  }, []);
+  return null;
+}
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -32,15 +41,12 @@ export default function RootLayout() {
     if (fontError) console.warn('Fonts failed to load; using system fonts.', fontError);
   }, [fontError]);
 
-  useEffect(() => {
-    if (ready) SplashScreen.hideAsync();
-  }, [ready]);
-
   // If fonts fail to load we still start the app; text falls back to the system font.
   if (!ready) return null;
 
   return (
-    <>
+    <DbProvider>
+      <HideSplash />
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
@@ -49,6 +55,6 @@ export default function RootLayout() {
         }}>
         <Stack.Screen name="(tabs)" />
       </Stack>
-    </>
+    </DbProvider>
   );
 }
