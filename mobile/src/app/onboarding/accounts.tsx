@@ -9,8 +9,6 @@ import { Button } from '@/components/Button';
 import { Card, Divider } from '@/components/Card';
 import { validateDraftAccounts, type DraftAccount } from '@/db/onboarding';
 import { useOnboardingDraft } from '@/features/onboarding/draft';
-import { StepDots } from '@/features/onboarding/StepDots';
-import { SwipeSteps } from '@/features/onboarding/SwipeSteps';
 import { initialOf } from '@/lib/initial';
 import { colors, fonts, fontSize, palette, radius, space } from '@/theme/tokens';
 
@@ -44,7 +42,6 @@ export default function AccountsStep() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <SwipeSteps onNext={onContinue} onBack={() => router.back()}>
       <AppBar />
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -123,11 +120,9 @@ export default function AccountsStep() {
           </AppText>
         </ScrollView>
         <View style={styles.bottom}>
-          <StepDots step={2} />
           <Button label="Continue" size="lg" onPress={onContinue} />
         </View>
       </KeyboardAvoidingView>
-      </SwipeSteps>
     </SafeAreaView>
   );
 }
