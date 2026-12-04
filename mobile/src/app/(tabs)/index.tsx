@@ -1,4 +1,5 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useNavigation } from 'expo-router';
+import type { MaterialTopTabNavigationProp } from 'expo-router/js-top-tabs';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -31,6 +32,10 @@ function greeting(now: Date) {
 
 export default function HomeScreen() {
   const db = useDb();
+  const navigation = useNavigation<MaterialTopTabNavigationProp<Record<string, undefined>>>();
+  // While a finger is on the Accounts row, pause tab swiping so the drag always scrolls the
+  // tiles (owner request). Swiping anywhere else on Home still changes tab.
+  const holdTiles = (holding: boolean) => navigation.setOptions({ swipeEnabled: !holding });
   const [data, setData] = useState<HomeData | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -140,7 +145,15 @@ export default function HomeScreen() {
           <AppText variant="heading" accessibilityRole="header">
             Accounts
           </AppText>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tiles} style={styles.tilesScroll}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tiles}
+            style={styles.tilesScroll}
+            onTouchStart={() => holdTiles(true)}
+            onTouchEnd={() => holdTiles(false)}
+            onTouchCancel={() => holdTiles(false)}
+            onScrollEndDrag={() => holdTiles(false)}>
             {data.accounts.map((a) => (
               <Pressable
                 key={a.id}
