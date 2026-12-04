@@ -34,9 +34,10 @@ export function SwipeTabBar({ state, descriptors, emitter, navigateToTab, insets
             accessibilityLabel={title}
             accessibilityState={{ selected: focused }}
             onPress={onPress}
-            style={styles.item}>
+            android_ripple={{ color: colors.line, borderless: true, radius: 40 }}
+            style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
             <TabIcon name={ICON_FOR_ROUTE[route.name] ?? 'home'} color={color} focused={focused} />
-            <AppText variant="caption" color={color} style={focused ? styles.labelFocused : undefined}>
+            <AppText variant="caption" color={color}>
               {title}
             </AppText>
           </Pressable>
@@ -55,5 +56,5 @@ const styles = StyleSheet.create({
     paddingTop: space[2],
   },
   item: { flex: 1, alignItems: 'center', gap: space[1], minHeight: 56, justifyContent: 'center' },
-  labelFocused: { color: colors.ink },
+  pressed: { opacity: 0.7 },
 });
