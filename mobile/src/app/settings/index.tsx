@@ -1,0 +1,106 @@
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AccountIcon } from '@/components/AccountIcon';
+import { AppBar } from '@/components/AppBar';
+import { AppText } from '@/components/AppText';
+import { Card, Divider } from '@/components/Card';
+import { Icon } from '@/components/Icon';
+import { ListRow } from '@/components/ListRow';
+import { listAccounts } from '@/db/accounts';
+import { allBalances } from '@/db/balances';
+import { useDb } from '@/db/DbProvider';
+import { getMonthStartDay } from '@/db/settings';
+import type { Account } from '@/db/types';
+import { formatCedis } from '@/lib/money';
+import { ordinal } from '@/lib/period';
+import { colors, space } from '@/theme/tokens';
+
+export default function SettingsScreen() {
+  const db = useDb();
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [balances, setBalances] = useState<Map<number, number>>(new Map());
+  const [startDay, setStartDay] = useState(1);
+
+  // Reload whenever the screen comes back into view (after editing an account, etc.).
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      Promise.all([listAccounts(db), allBalances(db), getMonthStartDay(db)])
+        .then(([a, b, d]) => {
+          if (!alive) return;
+          setAccounts(a);
+          setBalances(b);
+          setStartDay(d);
+        })
+        .catch((e) => console.error('Settings failed to load', e));
+      return () => {
+        alive = false;
+      };
+    }, [db]),
+  );
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <AppBar title="Settings" />
+      <ScrollView contentContainerStyle={styles.content}>
+        <Group label="Accounts">
+          {accounts.map((a, i) => (
+            <View key={a.id}>
+              {i > 0 ? <Divider /> : null}
+              <ListRow
+                title={a.name}
+                left={<AccountIcon initial={a.initial} color={a.color} size={32} />}
+                value={formatCedis(balances.get(a.id) ?? 0)}
+                onPress={() => router.push({ pathname: '/account/[id]', params: { id: String(a.id) } })}
+              />
+            </View>
+          ))}
+          {accounts.length > 0 ? <Divider /> : null}
+          <ListRow
+            title="Add account"
+            left={
+              <View style={styles.plus}>
+                <Icon name="plus" size={18} />
+              </View>
+            }
+            onPress={() => router.push({ pathname: '/account/[id]', params: { id: 'new' } })}
+          />
+        </Group>
+
+        <Group label="Budget">
+          <ListRow title="Month starts on" value={ordinal(startDay)} onPress={() => router.push('/settings/start-day')} />
+        </Group>
+
+        <Group label="Coming in later updates">
+          <ListRow title="Read payment SMS" subtitle="MTN MoMo and Telecel Cash" />
+          <Divider />
+          <ListRow title="Lock with fingerprint" />
+          <Divider />
+          <ListRow title="Back up to Google Drive" />
+        </Group>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function Group({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.group}>
+      <AppText variant="label" muted accessibilityRole="header" style={styles.groupLabel}>
+        {label}
+      </AppText>
+      <Card>{children}</Card>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.paper },
+  content: { paddingHorizontal: space[5], paddingBottom: space[10], gap: space[6] },
+  group: { gap: space[2] },
+  groupLabel: { marginLeft: space[1] },
+  plus: { width: 32, height: 32, borderRadius: 10, backgroundColor: colors.canvas, alignItems: 'center', justifyContent: 'center' },
+});

@@ -1,11 +1,30 @@
+import { Redirect } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TabIcon } from '@/components/TabIcon';
+import { useDb } from '@/db/DbProvider';
+import { isOnboardingDone } from '@/db/onboarding';
 import { colors, fonts, fontSize, space } from '@/theme/tokens';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const db = useDb();
+  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    isOnboardingDone(db)
+      .then(setOnboarded)
+      .catch((e) => {
+        console.error('Could not read onboarding state', e);
+        setOnboarded(true); // don't trap the user in onboarding because of a read error
+      });
+  }, [db]);
+
+  if (onboarded === null) return <View style={{ flex: 1, backgroundColor: colors.paper }} />;
+  if (!onboarded) return <Redirect href="/onboarding/welcome" />;
 
   return (
     <Tabs

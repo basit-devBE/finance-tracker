@@ -1,0 +1,101 @@
+import { parseCedis } from '../lib/money.ts';
+import { createAccount, type NewAccount } from './accounts.ts';
+import type { Db } from './db.ts';
+import { getSetting } from './settings.ts';
+import { DataError, type AccountKind, type Provider } from './types.ts';
+
+/** One account as typed on the onboarding screen (text fields still raw). */
+export type DraftAccount = {
+  key: string;
+  name: string;
+  kind: AccountKind;
+  provider: Provider | null;
+  initial: string;
+  color: string;
+  enabled: boolean;
+  /** What the user typed; empty means 0. */
+  balanceText: string;
+  /** Optional; normalised and validated when saved. */
+  phoneText: string;
+};
+
+export type OnboardingInput = {
+  accounts: DraftAccount[];
+  /** Name as it appears on MoMo messages, used to spot transfers to yourself. Optional. */
+  ownerName: string;
+  /** Tapped "Allow SMS access" (the actual Android permission is requested in Phase 7). */
+  smsOptIn: boolean;
+};
+
+/** Field errors keyed by `${account.key}.balance` / `${account.key}.phone`, or `accounts`. */
+export class OnboardingError extends Error {
+  readonly fieldErrors: Record<string, string>;
+  constructor(fieldErrors: Record<string, string>) {
+    super('Some details need fixing.');
+    this.name = 'OnboardingError';
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+/** Check the accounts step without saving anything. Returns field errors (empty if fine). */
+export function validateDraftAccounts(accounts: DraftAccount[]): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const enabled = accounts.filter((a) => a.enabled);
+  if (enabled.length === 0) errors.accounts = 'Turn on at least one account.';
+  for (const a of enabled) {
+    if (!a.name.trim()) errors[`${a.key}.name`] = 'Give it a name.';
+    if (a.balanceText.trim() !== '' && parseCedis(a.balanceText) == null) {
+      errors[`${a.key}.balance`] = 'Enter an amount like 812.40';
+    }
+  }
+  return errors;
+}
+
+export async function isOnboardingDone(db: Db): Promise<boolean> {
+  return (await getSetting(db, 'onboarding_done')) === '1';
+}
+
+/**
+ * Save everything from onboarding in ONE transaction: the enabled accounts (with today as
+ * their opening moment), the owner's MoMo name, the SMS choice, and onboarding_done = 1.
+ * If anything is invalid, nothing is saved.
+ */
+export async function completeOnboarding(db: Db, input: OnboardingInput, now: number = Date.now()): Promise<void> {
+  const errors = validateDraftAccounts(input.accounts);
+  if (Object.keys(errors).length) throw new OnboardingError(errors);
+
+  await db.transaction(async (tx) => {
+    if (await isOnboardingDone(tx)) return; // a double tap must not create accounts twice
+
+    for (const a of input.accounts.filter((x) => x.enabled)) {
+      const account: NewAccount = {
+        name: a.name,
+        kind: a.kind,
+        provider: a.provider,
+        initial: a.initial,
+        color: a.color,
+        openingBalance: a.balanceText.trim() === '' ? 0 : parseCedis(a.balanceText)!,
+        openingAt: now,
+        phoneNumber: a.phoneText,
+      };
+      try {
+        await createAccount(tx, account, now);
+      } catch (e) {
+        if (e instanceof DataError && e.field === 'phoneNumber') {
+          throw new OnboardingError({ [`${a.key}.phone`]: e.message });
+        }
+        throw e;
+      }
+    }
+
+    const set = (key: string, value: string) =>
+      tx.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [
+        key,
+        value,
+      ]);
+    const owner = input.ownerName.trim().replace(/\s+/g, ' ');
+    if (owner) await set('owner_name', owner);
+    await set('sms_opt_in', input.smsOptIn ? '1' : '0');
+    await set('onboarding_done', '1');
+  });
+}

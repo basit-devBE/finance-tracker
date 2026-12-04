@@ -54,6 +54,10 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: colors.paper },
         }}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+        <Stack.Screen name="settings/index" />
+        <Stack.Screen name="settings/start-day" />
+        <Stack.Screen name="account/[id]" />
       </Stack>
     </DbProvider>
   );

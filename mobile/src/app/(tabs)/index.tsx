@@ -1,58 +1,94 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { AccountIcon } from '@/components/AccountIcon';
 import { AppText } from '@/components/AppText';
+import { Card, Divider } from '@/components/Card';
+import { Icon } from '@/components/Icon';
 import { Pebble, type PebbleMood } from '@/components/Pebble';
 import { Screen } from '@/components/Screen';
+import { listAccounts } from '@/db/accounts';
+import { allBalances } from '@/db/balances';
 import { budgetOverview, type Overview } from '@/db/budgets';
-import { listCategories } from '@/db/categories';
 import { useDb } from '@/db/DbProvider';
+import { listTransactions } from '@/db/transactions';
+import type { Account } from '@/db/types';
 import { formatCedis } from '@/lib/money';
-import { colors, palette, radius, space } from '@/theme/tokens';
+import { colors, palette, radius, shadow, space } from '@/theme/tokens';
+
+type HomeData = {
+  overview: Overview;
+  accounts: Account[];
+  balances: Map<number, number>;
+  hasTransactions: boolean;
+};
+
+function greeting(now: Date) {
+  const h = now.getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
 
 export default function HomeScreen() {
   const db = useDb();
-  const [overview, setOverview] = useState<Overview | null>(null);
-  const [categoryCount, setCategoryCount] = useState<number | null>(null);
+  const [data, setData] = useState<HomeData | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
-  // Phase 2 check: real numbers from the on-device database.
-  useEffect(() => {
-    let alive = true;
-    Promise.all([budgetOverview(db), listCategories(db)])
-      .then(([o, cats]) => {
-        if (!alive) return;
-        setOverview(o);
-        setCategoryCount(cats.length);
-      })
-      .catch((e) => {
-        console.error('Home failed to load', e);
-        if (alive) setLoadFailed(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [db]);
+  // Reload on focus, so edits made in Settings show straight away.
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      Promise.all([budgetOverview(db), listAccounts(db), allBalances(db), listTransactions(db, { limit: 1 })])
+        .then(([overview, accounts, balances, recent]) => {
+          if (!alive) return;
+          setData({ overview, accounts, balances, hasTransactions: recent.length > 0 });
+          setLoadFailed(false);
+        })
+        .catch((e) => {
+          console.error('Home failed to load', e);
+          if (alive) setLoadFailed(true);
+        });
+      return () => {
+        alive = false;
+      };
+    }, [db]),
+  );
 
-  const month = overview?.periodName ?? new Date().toLocaleString('en-GB', { month: 'long' });
-  const mood: PebbleMood = overview?.mood ?? 'okay';
-  const [whole, pesewas] = formatCedis(overview?.spent ?? 0, { symbol: false }).split('.');
+  const now = new Date();
+  const month = data?.overview.periodName ?? now.toLocaleString('en-GB', { month: 'long' });
+  const mood: PebbleMood = data?.overview.mood ?? 'okay';
+  const [whole, pesewas] = formatCedis(data?.overview.spent ?? 0, { symbol: false }).split('.');
+  const total = data ? data.accounts.reduce((sum, a) => sum + (data.balances.get(a.id) ?? 0), 0) : 0;
 
   return (
     <Screen>
       <View style={styles.hello}>
-        <AppText variant="label" muted>
-          Finance Tracker
-        </AppText>
-        <AppText variant="heading" accessibilityRole="header">
-          Welcome
-        </AppText>
+        <View>
+          <AppText variant="label" muted>
+            {now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+          </AppText>
+          <AppText variant="heading" accessibilityRole="header">
+            {greeting(now)}
+          </AppText>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Settings"
+          hitSlop={8}
+          onPress={() => router.push('/settings')}
+          style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.6 }]}>
+          <Icon name="gear" />
+        </Pressable>
       </View>
 
       <View style={styles.say}>
         <Pebble mood={mood} size={56} />
-        <AppText style={styles.sayText}>
-          Hi, I’m Pebble! Your data now lives safely on this phone. Adding money comes next.
+        <AppText style={styles.flex}>
+          {loadFailed
+            ? 'I couldn’t load your data. Close the app and open it again.'
+            : data && !data.hasTransactions
+              ? 'Hi! I’m all set. Your accounts are in. Adding expenses comes in the next update.'
+              : 'Hi! I’m Pebble.'}
         </AppText>
       </View>
 
@@ -70,37 +106,116 @@ export default function HomeScreen() {
         </View>
       </View>
 
-      <View style={styles.pills}>
-        <View style={[styles.pill, styles.pillLime]}>
-          <AppText variant="label">
-            {loadFailed
-              ? 'Couldn’t load your data. Close and reopen the app.'
-              : categoryCount == null
-                ? 'Opening database…'
-                : `Database ready · ${categoryCount} categories`}
+      {data && !data.hasTransactions ? (
+        <View style={styles.section}>
+          <AppText variant="heading" accessibilityRole="header">
+            Get started
           </AppText>
+          <Card>
+            <Step
+              done
+              title="Add your accounts"
+              subtitle={`${data.accounts.length} account${data.accounts.length === 1 ? '' : 's'} · ${formatCedis(total)}`}
+              onPress={() => router.push('/settings')}
+            />
+            <Divider />
+            <Step n={2} title="Add your first expense" subtitle="Coming in the next update" />
+            <Divider />
+            <Step n={3} title="Set a monthly budget" subtitle="Coming soon" />
+          </Card>
         </View>
+      ) : null}
+
+      {data && data.accounts.length > 0 ? (
+        <View style={styles.section}>
+          <AppText variant="heading" accessibilityRole="header">
+            Accounts
+          </AppText>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tiles} style={styles.tilesScroll}>
+            {data.accounts.map((a) => (
+              <Pressable
+                key={a.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${a.name}, ${formatCedis(data.balances.get(a.id) ?? 0)}`}
+                onPress={() => router.push({ pathname: '/account/[id]', params: { id: String(a.id) } })}
+                style={({ pressed }) => [styles.tile, pressed && { opacity: 0.85 }]}>
+                <AccountIcon initial={a.initial} color={a.color} size={32} />
+                <AppText variant="caption" numberOfLines={1}>
+                  {a.name}
+                </AppText>
+                <AppText variant="bodyStrong">{formatCedis(data.balances.get(a.id) ?? 0)}</AppText>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      <View style={styles.section}>
+        <AppText variant="heading" accessibilityRole="header">
+          Recent
+        </AppText>
+        <Card>
+          <AppText muted style={styles.empty}>
+            Nothing yet. Your transactions will show up here.
+          </AppText>
+        </Card>
       </View>
     </Screen>
   );
 }
 
-const PILL_HEIGHT = 30; // kit.css .pill
+function Step({ n, done, title, subtitle, onPress }: { n?: number; done?: boolean; title: string; subtitle: string; onPress?: () => void }) {
+  const body = (
+    <>
+      <View style={[styles.num, done && styles.numDone]}>
+        {done ? <Icon name="check" size={14} /> : <AppText variant="label">{n}</AppText>}
+      </View>
+      <View style={styles.flex}>
+        <AppText variant="bodyStrong" color={onPress || done ? colors.ink : colors.muted}>
+          {title}
+        </AppText>
+        <AppText variant="caption">{subtitle}</AppText>
+      </View>
+      {onPress ? <Icon name="chevron" size={18} color={colors.muted} /> : null}
+    </>
+  );
+  return onPress ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}${done ? ', done' : ''}. ${subtitle}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.step, pressed && { backgroundColor: colors.canvas }]}>
+      {body}
+    </Pressable>
+  ) : (
+    <View style={styles.step} accessible accessibilityLabel={`${title}. ${subtitle}`}>
+      {body}
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
-  hello: { marginTop: space[3], gap: space[1] },
+  flex: { flex: 1 },
+  hello: { marginTop: space[3], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  iconBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   say: { flexDirection: 'row', alignItems: 'center', gap: space[3], marginTop: space[2] },
-  sayText: { flex: 1 },
   amountRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space[1], marginTop: space[2] },
   // Raises the currency symbol to sit near the top of the hero digits, as in the mockup.
   currency: { marginTop: space[2] },
-  pills: { flexDirection: 'row', gap: space[2] },
-  pill: {
-    height: PILL_HEIGHT,
-    paddingHorizontal: space[3],
-    borderRadius: radius.full,
-    justifyContent: 'center',
-    backgroundColor: colors.canvas,
+  section: { gap: space[3], marginTop: space[2] },
+  step: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[5], paddingVertical: space[4] },
+  num: { width: 28, height: 28, borderRadius: radius.full, backgroundColor: colors.canvas, alignItems: 'center', justifyContent: 'center' },
+  numDone: { backgroundColor: palette.mint.solid },
+  // Let tiles' shadows show past the screen padding while scrolling sideways.
+  tilesScroll: { marginHorizontal: -space[5] },
+  tiles: { gap: space[3], paddingHorizontal: space[5], paddingVertical: space[2] },
+  tile: {
+    width: 148,
+    gap: space[1],
+    padding: space[4],
+    borderRadius: radius.lg,
+    backgroundColor: colors.card,
+    ...shadow.md,
   },
-  pillLime: { backgroundColor: palette.lime.solid },
+  empty: { padding: space[6], textAlign: 'center' },
 });
