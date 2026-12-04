@@ -97,6 +97,10 @@ export async function ensureBudgetPeriods(db: Db, now: Date, startDay: number): 
       if (floor.start > earliest.start) earliest = floor;
       let p = last?.start != null ? nextPeriod(periodFor(new Date(last.start), startDay), startDay) : earliest;
       if (p.start < earliest.start) p = earliest;
+      // If the last row doesn't line up with today's start day, the start day was changed:
+      // don't back-fill periods that overlap the old ones; carry resets (spec §3.6).
+      const startDayChanged = last?.start != null && periodFor(new Date(last.start), startDay).start.getTime() !== last.start;
+      if (startDayChanged) p = current;
       for (; p.start < current.start; p = nextPeriod(p, startDay)) await open(p);
 
       await open(current);

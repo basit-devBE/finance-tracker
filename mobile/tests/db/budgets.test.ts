@@ -159,6 +159,16 @@ describe('QA round 1 regressions', () => {
     assert.equal(o.periodName, 'December');
   });
 
+  test('start day changed after a month the app never opened: carry still resets (QA round 2)', async () => {
+    await upsertBudget(db, { categoryId: cat.Food, amount: c(900), rollover: true }, D(2026, 9, 20));
+    await budgetOverview(db, D(2026, 10, 15)); // rows: Sep, Oct (day 1). November never opened.
+    await setSetting(db, 'month_start_day', '25');
+    const o = await budgetOverview(db, D(2026, 12, 18)); // period 25 Nov – 24 Dec
+    assert.equal(o.lines[0].carry, 0);
+    const starts = await db.all<{ period_start: number }>('SELECT period_start FROM budget_periods ORDER BY period_start');
+    assert.deepEqual(starts.map((r) => new Date(r.period_start).getDate()), [1, 1, 25]); // no overlapping 25 Oct row
+  });
+
   test('phone clock moved back: the current period still has its budget', async () => {
     await upsertBudget(db, { categoryId: cat.Food, amount: c(900) }, D(2026, 10, 1));
     await budgetOverview(db, D(2027, 2, 10)); // clock was wrong, in the future
