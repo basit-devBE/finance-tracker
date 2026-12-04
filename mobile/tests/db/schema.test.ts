@@ -68,3 +68,16 @@ test('settings: month_start_day is validated; a bad stored value falls back to 1
   await db.run("UPDATE settings SET value = 'junk' WHERE key = 'month_start_day'");
   assert.equal(await getMonthStartDay(db), 1);
 });
+
+test('resetDatabase wipes everything and starts over like a first launch', async () => {
+  const { resetDatabase } = await import('../../src/db/migrate.ts');
+  const { createAccount } = await import('../../src/db/accounts.ts');
+  const db = await freshDb();
+  await createAccount(db, { name: 'MTN MoMo', kind: 'momo', provider: 'mtn', openingBalance: 100 });
+  await setSetting(db, 'onboarding_done', '1');
+  await resetDatabase(db);
+  assert.equal((await db.first<{ n: number }>('SELECT COUNT(*) n FROM accounts'))?.n, 0);
+  assert.equal(await getSetting(db, 'onboarding_done'), '0');
+  assert.equal((await db.first<{ n: number }>('SELECT COUNT(*) n FROM categories'))?.n, SEED_CATEGORIES.length);
+  assert.equal(await schemaVersion(db), LATEST_SCHEMA_VERSION);
+});
