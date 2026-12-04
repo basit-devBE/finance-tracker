@@ -91,14 +91,23 @@ export default function WelcomeScreen() {
   // Slides must be as tall as the scroller so their content can sit in the middle.
   const [height, setHeight] = useState(0);
 
+  // While a dot tap is animating the scroll, ignore scroll updates so the active dot doesn't
+  // flicker through the slides in between.
+  const jumping = useRef(false);
+
   // Track the slide while scrolling (not only when it stops), so the dots follow the finger.
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (jumping.current) return;
     const next = Math.max(0, Math.min(SLIDES.length - 1, Math.round(e.nativeEvent.contentOffset.x / width)));
     if (next !== index) setIndex(next);
   };
   const goTo = (slide: number) => {
-    scroller.current?.scrollTo({ x: (slide - 1) * width, animated: true });
+    jumping.current = true;
     setIndex(slide - 1);
+    scroller.current?.scrollTo({ x: (slide - 1) * width, animated: true });
+    setTimeout(() => {
+      jumping.current = false;
+    }, 450);
   };
 
   return (
