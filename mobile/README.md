@@ -1,56 +1,37 @@
-# Welcome to your Expo app 👋
+# Finance Tracker: mobile app
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Expo (SDK 58) + React Native + TypeScript. Android only, all data stored on the phone.
+See the repo root `README.md` for the project overview and `docs/data-model.md` for the data rules.
 
-## Get started
-
-1. Install dependencies
-
+## Run it on your phone
+1. Install **Expo Go** from the Play Store on the phone.
+2. Put the phone and the laptop on the same Wi-Fi.
+3. In this folder:
    ```bash
    npm install
-   ```
-
-2. Start the app
-
-   ```bash
    npx expo start
    ```
+4. Scan the QR code shown in the terminal with Expo Go.
 
-In the output, you'll find options to open the app in a
+From Phase 7 (SMS capture) the app needs a **development build** instead of Expo Go, because it adds native code.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
+## Checks (run before every commit)
 ```bash
-npm run reset-project
+npx tsc --noEmit      # types
+npx expo lint         # lint
+npx expo-doctor       # dependency/config health
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Layout
+| Path | What |
+|---|---|
+| `src/app/` | Screens (Expo Router: every file is a route) |
+| `src/app/(tabs)/` | The 4 bottom tabs: Home, Activity, Budgets, Insights |
+| `src/components/` | Shared UI: `AppText`, `Pebble`, `Screen`, `TabIcon`, … |
+| `src/theme/tokens.ts` | Design tokens: the only place colours, sizes and fonts are defined |
+| `assets/images/` | App icon layers, splash image, favicon (Pebble artwork) |
 
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Notes
+- Fonts: Hanken Grotesk (headings, numbers) and Geist (text), imported per weight so only the 6 faces used are bundled.
+- `react-native-reanimated` / `react-native-worklets` are kept for animations in later phases (Pebble, sheets).
+- `android.allowBackup` is `false`: Android's own cloud backup never uploads the database. Backups are the app's own feature (Phase 9).

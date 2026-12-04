@@ -2,7 +2,15 @@ import { StyleSheet, Text, type TextProps, type TextStyle } from 'react-native';
 
 import { colors, fonts, fontSize } from '@/theme/tokens';
 
-export type TextVariant = 'hero' | 'title' | 'heading' | 'body' | 'bodyStrong' | 'label' | 'caption';
+export type TextVariant =
+  | 'hero'
+  | 'currency'
+  | 'title'
+  | 'heading'
+  | 'body'
+  | 'bodyStrong'
+  | 'label'
+  | 'caption';
 
 type Props = TextProps & {
   variant?: TextVariant;
@@ -30,12 +38,21 @@ const styles = StyleSheet.create({
     lineHeight: fontSize.hero * 1.05,
     letterSpacing: -2,
   },
+  // The "GH₵" before a hero amount: 0.45 of the hero size, bold, muted (kit.css .money .cur).
+  currency: {
+    ...base,
+    color: colors.muted,
+    fontFamily: fonts.displayBold,
+    fontSize: Math.round(fontSize.hero * 0.45),
+    lineHeight: Math.round(fontSize.hero * 0.45) * 1.1,
+  },
+  // kit.css .title / .large-title: weight 700, letter-spacing -0.02em.
   title: {
     ...base,
-    fontFamily: fonts.display,
+    fontFamily: fonts.displayBold,
     fontSize: fontSize['2xl'],
     lineHeight: fontSize['2xl'] * 1.15,
-    letterSpacing: -0.6,
+    letterSpacing: fontSize['2xl'] * -0.02,
   },
   heading: {
     ...base,

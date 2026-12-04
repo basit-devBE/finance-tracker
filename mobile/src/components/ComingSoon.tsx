@@ -31,7 +31,7 @@ const styles = StyleSheet.create({
     padding: space[5],
     borderRadius: radius.lg,
     backgroundColor: colors.card,
-    ...shadow.card,
+    ...shadow.md,
   },
   text: { flex: 1, gap: space[1] },
 });

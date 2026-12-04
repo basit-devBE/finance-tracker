@@ -74,19 +74,13 @@ export const fontSize = {
   hero: 52,
 } as const;
 
+/**
+ * Shadows use CSS-style `boxShadow` (React Native new architecture). Unlike `elevation`,
+ * it renders the mockups' soft, multi-layer shadows on Android too.
+ * Values match --shadow-sm / --shadow-md / --shadow-lg in tokens.css.
+ */
 export const shadow = {
-  card: {
-    shadowColor: '#202020',
-    shadowOpacity: 0.07,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 2,
-  },
-  floating: {
-    shadowColor: '#202020',
-    shadowOpacity: 0.16,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 8,
-  },
+  sm: { boxShadow: '0 1px 3px rgba(32, 32, 32, 0.04)' },
+  md: { boxShadow: '0 12px 32px rgba(32, 32, 32, 0.07), 0 1px 3px rgba(32, 32, 32, 0.04)' },
+  lg: { boxShadow: '0 20px 48px rgba(32, 32, 32, 0.12)' },
 } as const;
