@@ -10,7 +10,10 @@ export const PESEWAS_PER_CEDI = 100;
  * decimals, empty input and anything non-numeric. Returns null when invalid.
  */
 export function parseCedis(input: string): number | null {
-  const cleaned = input.trim().replace(/,/g, '');
+  const trimmed = input.trim();
+  // Commas only as proper thousands separators: "1,234.50" yes, "1,2,3" no.
+  if (trimmed.includes(',') && !/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(trimmed)) return null;
+  const cleaned = trimmed.replace(/,/g, '');
   if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return null;
   const [whole, fraction = ''] = cleaned.split('.');
   const pesewas = Number(whole) * PESEWAS_PER_CEDI + Number(fraction.padEnd(2, '0'));

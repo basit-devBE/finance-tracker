@@ -86,8 +86,8 @@ export async function updateCategory(
 
 /**
  * Spec §3.11: system categories can't be removed. Unused ones are deleted (their budget and
- * payee rules cascade). Used ones are archived, and their budget is removed so an archived
- * category never shows on the Budgets screen.
+ * payee rules cascade). Used ones are archived; their budget and payee rules are removed so an
+ * archived category never shows on Budgets or gets suggested again.
  */
 export async function removeCategory(db: Db, id: number, now: number = Date.now()): Promise<'deleted' | 'archived'> {
   return db.transaction(async (tx) => {
@@ -101,6 +101,8 @@ export async function removeCategory(db: Db, id: number, now: number = Date.now(
     }
     await tx.run('UPDATE categories SET archived_at = ? WHERE id = ?', [now, id]);
     await tx.run('DELETE FROM budgets WHERE category_id = ?', [id]);
+    // Don't keep suggesting an archived category for future payees.
+    await tx.run('DELETE FROM payee_rules WHERE category_id = ?', [id]);
     return 'archived';
   });
 }

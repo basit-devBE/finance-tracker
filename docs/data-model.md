@@ -1,6 +1,6 @@
 # Data model: Finance Tracker
 
-Status: **Phase 0, revision 3** (two QA rounds applied, see §6).
+Status: **revision 4**: Phase 0 spec (3 QA rounds) plus clarifications from the Phase 2 build and QA (§6).
 Scope: everything the app stores on the phone, and the rules for every number it shows.
 The screen designs this matches are in `.chat/canvases/finance-tracker/screens/`.
 
@@ -204,7 +204,8 @@ Unlike §3.5, the balance **includes** adjustments: they exist to move the balan
 - Each non-zero fee is its **own expense row** in Fees & charges, with `parent_id` set to the main transaction, and the same account and time. One row per fee type.
 - A trigger enforces it: a fee row must be an expense in `fees`, on the parent's account (for a transfer, the **source** account).
 - Fee rows are deleted with their parent. They're shown inside the parent's Details, not as separate Activity rows. They **do** count in Spent and in the Fees & charges budget.
-- When a parent's account changes, its fee rows move with it (data layer, same transaction).
+- When a parent's account or date changes, its fee rows move with it (trigger for the account, data layer for the date).
+- If an entry with fees is converted to another kind (e.g. transfer → income), its fee rows stay with it, on its `account_id`.
 
 ### 3.4 Transfers
 - Money between two of the user's own accounts is **not spending or income**. It's excluded from budgets and In/Out/Kept. A transfer fee is a fee row, so that fee is spending.
@@ -231,7 +232,10 @@ status    = over     if spent > limit
 ```
 - **Carry compounds** through the stored rows, but is **capped at one month's amount**. Food at 900 can never start a month above 1,800.
 - **No carry from a partly-covered period.** A budget created on 10 Dec, or on 30 Nov, carries nothing out of that first period.
-- **Raising an amount or switching rollover on** affects only the current period onwards.
+- **Raising an amount or switching rollover on** affects only the current period onwards. Periods the app never opened (the phone wasn't used that month) are filled in with the **old** settings before the change is saved.
+- **Switching rollover on in the first 3 days** of a period (the grace window) carries last period's leftover into this one, still capped. Switching it on later starts carrying from the next period.
+- **"Covered" means the whole period:** a budget created any time on a period's **first day** counts as covering it. One created later in the month doesn't.
+- **Changing the start day** (e.g. 1 → 25) resets carry. The new periods don't line up with the old rows, so the first new period starts with carry 0. Budgets themselves stay visible throughout.
 - **Grace window:** the current row's carry is recalculated whenever figures load, until **3 days** into the period. Late-confirmed SMS from the last evening of the old period are still counted. After that it's frozen.
 - Spending added to a closed period after the grace window doesn't change carry already fixed.
 - Overspending is never carried.
@@ -301,8 +305,9 @@ The mascot-moods mockup text will be updated to match this.
 | Item | Behaviour |
 |---|---|
 | Transaction | Hidden at once, with a 5-second **Undo** snackbar. The real delete happens only when the snackbar closes, so Undo restores everything exactly (fee rows, SMS links). On delete, in one transaction: linked messages → `deleted`, then the row is removed (fee rows cascade). **This order is required:** the database refuses to delete a transaction that still has `added`/`matched` messages. Edits such as "convert to transfer" are therefore done **in place** (UPDATE), never as delete-and-reinsert. |
-| Account | Deleted if it has no transactions, otherwise archived. |
-| Category | Deleted if no transactions use it (its budget and payee rules go with it, CASCADE), otherwise archived. System categories: neither. |
+| Account | Deleted if it has no transactions, otherwise archived (its learnt `counterparty_accounts` rules are removed). |
+| Category | Deleted if no transactions use it (its budget and payee rules go with it, CASCADE). Otherwise archived, and its budget and payee rules are removed. System categories: neither. |
+| Archived items | Can't be **chosen** for new entries or moved onto by an edit. Existing entries that use them stay fully editable (e.g. fixing a note). |
 | Budget | Deleted. |
 
 ### 3.12 Backup, restore, export
@@ -580,6 +585,15 @@ Verdict: **ready for Phase 2.** All round-2 items fixed. Three minor should-fixe
 - The delete order is required, and edits are made in place.
 
 Also added: a CHECK so a row can't be its own parent. Remaining tiny gaps are paths the data layer never takes (clearing `system_key`, hiding a category that has a budget, carry > amount, counterparty rules on archived accounts). They'll be covered by data-layer checks and tests in Phase 2.
+
+### Phase 2 build + QA (revision 4)
+Building the data layer and its QA review turned up gaps in the rules, not in the SQL (unchanged). They're settled in §3.3, §3.6 and §3.11:
+- Start-day changes reset carry instead of hiding budgets.
+- Missed periods keep their old settings.
+- Rollover switched on during the grace window.
+- First-day creation counts as covering the period.
+- Fee rows when an entry's kind changes.
+- Archived items only refused when newly chosen.
 
 ## 7. Open question for the owner
 - **Encrypt Drive backups with a passphrase?** Encrypting makes the backup unreadable even if someone gets into your Google account. The catch: if you forget the passphrase, the backup can't be restored. Without it, the backup sits in the app's private Drive area, protected only by your Google account.

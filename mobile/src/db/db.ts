@@ -3,6 +3,15 @@
  *
  * On the phone it wraps expo-sqlite (`expoDb.ts`); in tests it wraps Node's built-in
  * SQLite (`tests/helpers/nodeDb.ts`), so every query and trigger runs against real SQLite.
+ *
+ * Rules (both adapters enforce them through `makeDb`):
+ * - Every call, reads included, goes through ONE queue per connection. expo-sqlite runs
+ *   everything on a single connection, so without this a stray read or write could land
+ *   inside someone else's open transaction (seeing uncommitted data, or being rolled back
+ *   with it).
+ * - Inside `transaction(fn)`, use the `tx` handle passed to `fn` for everything. Calling the
+ *   OUTER db from inside `fn` would wait for the queue it is holding: a deadlock. In
+ *   development a warning is logged if the queue is blocked for a suspiciously long time.
  */
 
 export type BindValue = string | number | null;
@@ -16,28 +25,56 @@ export interface Db {
   all<T>(sql: string, params?: BindValue[]): Promise<T[]>;
   first<T>(sql: string, params?: BindValue[]): Promise<T | null>;
   /**
-   * Run `fn` atomically. Write transactions are serialised through one queue, so two
-   * transactions can never interleave. Calling `transaction` again inside `fn` just
-   * continues the outer transaction.
+   * Run `fn` atomically: everything commits, or nothing does. Use the `tx` handle inside
+   * `fn`. Calling `tx.transaction(...)` (e.g. a data function that opens its own
+   * transaction) simply continues the current one.
    */
   transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>;
 }
 
-/**
- * A promise-chain lock: tasks run one at a time, in call order.
- * Used by both adapters to serialise write transactions.
- */
-export function createQueue() {
+/** Raw operations of one connection, with no queueing. */
+export type RawOps = Omit<Db, 'transaction'>;
+
+/** How long a call may wait for the queue before a "possible deadlock" warning. */
+export const QUEUE_WARN_MS = 5000;
+
+/** A promise-chain lock: tasks run one at a time, in call order. */
+export function createQueue(warnAfterMs: number = QUEUE_WARN_MS, warn: (msg: string) => void = console.warn) {
   let tail: Promise<unknown> = Promise.resolve();
   return function enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const result = tail.then(task, task);
+    const timer = setTimeout(
+      () =>
+        warn(
+          `Database queue blocked for ${warnAfterMs}ms. Is code inside a transaction calling the outer db instead of the tx handle?`,
+        ),
+      warnAfterMs,
+    );
+    const start = () => {
+      clearTimeout(timer);
+      return task();
+    };
+    const result = tail.then(start, start);
     tail = result.catch(() => undefined);
     return result;
   };
 }
 
-/** Wrap a Db so that nested `transaction` calls run inline inside the current transaction. */
-export function inlineTransactions(db: Omit<Db, 'transaction'>): Db {
-  const tx: Db = { ...db, transaction: (fn) => fn(tx) };
-  return tx;
+/**
+ * Build a `Db` from raw operations and a way to run a transaction.
+ * `runInTransaction(body)` must BEGIN, await `body()`, then COMMIT (or ROLLBACK and rethrow).
+ */
+export function makeDb(
+  raw: RawOps,
+  runInTransaction: <T>(body: () => Promise<T>) => Promise<T>,
+  enqueue: ReturnType<typeof createQueue> = createQueue(),
+): Db {
+  // Inside a transaction: raw operations, and nested transactions run inline.
+  const tx: Db = { ...raw, transaction: (fn) => fn(tx) };
+  return {
+    exec: (sql) => enqueue(() => raw.exec(sql)),
+    run: (sql, params) => enqueue(() => raw.run(sql, params)),
+    all: (sql, params) => enqueue(() => raw.all(sql, params)),
+    first: (sql, params) => enqueue(() => raw.first(sql, params)),
+    transaction: (fn) => enqueue(() => runInTransaction(() => fn(tx))),
+  };
 }
