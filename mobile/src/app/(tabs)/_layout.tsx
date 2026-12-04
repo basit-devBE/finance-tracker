@@ -1,16 +1,18 @@
 import { Redirect } from 'expo-router';
-import { Tabs } from 'expo-router/js-tabs';
+import { TopTabs } from 'expo-router/js-top-tabs';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { TabIcon } from '@/components/TabIcon';
+import { SwipeTabBar } from '@/components/SwipeTabBar';
 import { useDb } from '@/db/DbProvider';
 import { isOnboardingDone } from '@/db/onboarding';
-import { colors, fonts, fontSize, space } from '@/theme/tokens';
+import { colors } from '@/theme/tokens';
 
+/**
+ * The four main tabs. They're a swipeable pager (owner request: swipe left/right to move
+ * between Home, Activity, Budgets and Insights) with our own bar at the bottom.
+ */
 export default function TabsLayout() {
-  const insets = useSafeAreaInsets();
   const db = useDb();
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
 
@@ -27,61 +29,14 @@ export default function TabsLayout() {
   if (!onboarded) return <Redirect href="/onboarding/welcome" />;
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.ink,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarHideOnKeyboard: true,
-        tabBarStyle: {
-          backgroundColor: colors.paper,
-          borderTopColor: colors.line,
-          // Height and bottom padding include the system inset, so the bar clears both
-          // the gesture bar and 3-button navigation on edge-to-edge Android.
-          height: 76 + insets.bottom,
-          paddingTop: space[2],
-          paddingBottom: insets.bottom + space[2],
-          elevation: 0,
-        },
-        // The pill (TabIcon) is taller than the navigator's icon slot, so push the label down
-        // to keep the mockup's 4px gap between pill and label.
-        tabBarLabelStyle: { fontFamily: fonts.bodyMedium, fontSize: fontSize.xs, marginTop: space[1] },
-        sceneStyle: { backgroundColor: colors.paper },
-      }}>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ color, focused }) => <TabIcon name="home" color={color} focused={focused} />,
-        }}
-      />
-      <Tabs.Screen
-        name="activity"
-        options={{
-          title: 'Activity',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon name="activity" color={color} focused={focused} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="budgets"
-        options={{
-          title: 'Budgets',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon name="budgets" color={color} focused={focused} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="insights"
-        options={{
-          title: 'Insights',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon name="insights" color={color} focused={focused} />
-          ),
-        }}
-      />
-    </Tabs>
+    <TopTabs
+      tabBarPosition="bottom"
+      tabBar={(props) => <SwipeTabBar {...props} />}
+      screenOptions={{ swipeEnabled: true, sceneStyle: { backgroundColor: colors.paper } }}>
+      <TopTabs.Screen name="index" options={{ title: 'Home' }} />
+      <TopTabs.Screen name="activity" options={{ title: 'Activity' }} />
+      <TopTabs.Screen name="budgets" options={{ title: 'Budgets' }} />
+      <TopTabs.Screen name="insights" options={{ title: 'Insights' }} />
+    </TopTabs>
   );
 }
