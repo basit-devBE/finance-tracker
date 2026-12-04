@@ -1,12 +1,38 @@
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
-import { Pebble } from '@/components/Pebble';
+import { Pebble, type PebbleMood } from '@/components/Pebble';
 import { Screen } from '@/components/Screen';
+import { budgetOverview, type Overview } from '@/db/budgets';
+import { listCategories } from '@/db/categories';
+import { useDb } from '@/db/DbProvider';
+import { formatCedis } from '@/lib/money';
 import { colors, palette, radius, space } from '@/theme/tokens';
 
 export default function HomeScreen() {
-  const month = new Date().toLocaleString('en-GB', { month: 'long' });
+  const db = useDb();
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [categoryCount, setCategoryCount] = useState<number | null>(null);
+
+  // Phase 2 check: real numbers from the on-device database.
+  useEffect(() => {
+    let alive = true;
+    Promise.all([budgetOverview(db), listCategories(db)])
+      .then(([o, cats]) => {
+        if (!alive) return;
+        setOverview(o);
+        setCategoryCount(cats.length);
+      })
+      .catch((e) => console.error('Home failed to load', e));
+    return () => {
+      alive = false;
+    };
+  }, [db]);
+
+  const month = overview?.periodName ?? new Date().toLocaleString('en-GB', { month: 'long' });
+  const mood: PebbleMood = overview?.mood ?? 'okay';
+  const [whole, pesewas] = formatCedis(overview?.spent ?? 0, { symbol: false }).split('.');
 
   return (
     <Screen>
@@ -20,9 +46,9 @@ export default function HomeScreen() {
       </View>
 
       <View style={styles.say}>
-        <Pebble mood="happy" size={56} />
+        <Pebble mood={mood} size={56} />
         <AppText style={styles.sayText}>
-          Hi, I’m Pebble! The app shell is ready. Your money will show up here soon.
+          Hi, I’m Pebble! Your data now lives safely on this phone. Adding money comes next.
         </AppText>
       </View>
 
@@ -34,13 +60,17 @@ export default function HomeScreen() {
           <AppText variant="currency" style={styles.currency}>
             GH₵
           </AppText>
-          <AppText variant="hero">0.00</AppText>
+          <AppText variant="hero">
+            {whole}.{pesewas}
+          </AppText>
         </View>
       </View>
 
       <View style={styles.pills}>
         <View style={[styles.pill, styles.pillLime]}>
-          <AppText variant="label">Phase 1 · App shell</AppText>
+          <AppText variant="label">
+            {categoryCount == null ? 'Opening database…' : `Database ready · ${categoryCount} categories`}
+          </AppText>
         </View>
       </View>
     </Screen>
