@@ -245,6 +245,7 @@ status    = over     if spent > limit
 - **Home's overall bar** uses the same colours for Spent vs Plan: honey from 80% of the plan, coral past it. (Pebble's mood is separate; it also weighs pace.)
 - **Over-budget tip** on Home shows only when the whole plan is used up (mood `over`). Single budgets that are over show on the Budgets tab.
 - **Plan** = Σ limit(p) over all budgets. **Left** = Plan − total Spent (§3.5). Unbudgeted spending uses up the plan too.
+- **Wording:** Left is "left in your plan" / "left to spend", never just "left", so it isn't mistaken for money in the accounts. Spending in categories without a budget is named ("You spent GH₵100 on Sending, outside your budgets") on Home, Budgets (with a row per category) and the transaction's Details.
 - **Days to go** = whole days after today until the period ends ("Last day" on the final day).
 - **Per day** = floor(Left ÷ max(days to go, 1)) in whole cedis, shown only if Left > 0.
 - **"You usually spend about X"** (Edit budget) = the average Spent in that category over the last 3 complete periods with at least one transaction, rounded to GH₵10. Hidden if there's no history.

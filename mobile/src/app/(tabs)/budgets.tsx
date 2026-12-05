@@ -6,6 +6,7 @@ import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { Card, Divider } from '@/components/Card';
 import { CategoryTile } from '@/components/CategoryTile';
+import { ListRow } from '@/components/ListRow';
 import { Pebble } from '@/components/Pebble';
 import { Pill, type PillTone } from '@/components/Pill';
 import { Progress } from '@/components/Progress';
@@ -14,6 +15,7 @@ import { budgetOverview, type BudgetLine, type Overview } from '@/db/budgets';
 import { useDb } from '@/db/DbProvider';
 import { usePendingDelete } from '@/features/transactions/usePendingDelete';
 import { formatCedis, formatCedisShort, formatWholeCedis } from '@/lib/money';
+import { outsideNote } from '@/lib/pebbleSay';
 import { colors, space } from '@/theme/tokens';
 
 const TONE: Record<BudgetLine['status'], PillTone> = { ok: 'mint', warning: 'lime', over: 'coral' };
@@ -81,8 +83,7 @@ export default function BudgetsScreen() {
   }
 
   const left = data.left ?? 0;
-  const budgeted = data.lines.reduce((s, l) => s + l.spent, 0);
-  const outside = data.spent - budgeted;
+  const outside = outsideNote(data.outside);
   const days = data.daysToGo === 0 ? 'Last day of the month.' : `${data.daysToGo} day${data.daysToGo === 1 ? '' : 's'} to go.`;
 
   return (
@@ -97,7 +98,7 @@ export default function BudgetsScreen() {
               {formatCedis(Math.abs(left))}
             </AppText>
             <AppText variant="bodyStrong" muted>
-              {left < 0 ? 'over' : 'left'}
+              {left < 0 ? 'over your plan' : 'left to spend'}
             </AppText>
           </View>
           <AppText variant="label" muted>
@@ -134,10 +135,32 @@ export default function BudgetsScreen() {
         ))}
       </Card>
 
-      {outside > 0 ? (
-        <AppText variant="caption" style={styles.note}>
-          {formatCedis(outside)} went on things without a budget. It counts towards the plan too.
-        </AppText>
+      {outside ? (
+        <>
+          <View style={styles.sectionHead}>
+            <AppText variant="heading" accessibilityRole="header">
+              Outside your budgets
+            </AppText>
+          </View>
+          <AppText variant="label" muted style={styles.note}>
+            {outside.text} It still comes out of your {formatCedisShort(data.plan)} plan.
+          </AppText>
+          <Card>
+            {data.outside.map((c, i) => (
+              <View key={c.categoryId}>
+                {i > 0 ? <Divider /> : null}
+                <ListRow
+                  title={c.name}
+                  subtitle="No budget · tap to set one"
+                  value={formatCedis(c.spent)}
+                  left={<CategoryTile emoji={c.emoji} color={c.color} size={36} />}
+                  accessibilityLabel={`${c.name}, ${formatCedis(c.spent)} spent, no budget. Set a budget`}
+                  onPress={() => router.push({ pathname: '/budget/[categoryId]', params: { categoryId: String(c.categoryId) } })}
+                />
+              </View>
+            ))}
+          </Card>
+        </>
       ) : null}
 
       <Button label="+ New budget" variant="soft" onPress={() => router.push('/budget/new')} />

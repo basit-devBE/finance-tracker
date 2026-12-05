@@ -56,12 +56,12 @@ export function pebbleSay(s: SayInput): Said {
     const perDay = s.perDay ? [t(', about '), b(formatWholeCedis(s.perDay)), t(' a day')] : [];
     if (over.length) {
       const what = over.length === 1 ? `${over[0].name} has` : `${over.length} budgets have`;
-      return [t(`${what} gone over. `), b(formatCedis(left)), t(` left overall ${forTheRest(s.daysToGo)}`), ...perDay, t('.')];
+      return [t(`${what} gone over. `), b(formatCedis(left)), t(` left in the plan ${forTheRest(s.daysToGo)}`), ...perDay, t('.')];
     }
-    return [t('We’re spending a bit fast. '), b(formatCedis(left)), t(` left ${forTheRest(s.daysToGo)}`), ...perDay, t('.')];
+    return [t('We’re spending a bit fast. '), b(formatCedis(left)), t(` left in the plan ${forTheRest(s.daysToGo)}`), ...perDay, t('.')];
   }
   const opener = s.mood === 'happy' ? 'Nice and steady. ' : 'You’re on track. ';
-  return [t(opener), b(formatCedis(left)), t(` left ${forTheRest(s.daysToGo)}.`)];
+  return [t(opener), b(formatCedis(left)), t(` left in the plan ${forTheRest(s.daysToGo)}.`)];
 }
 
 export const saidText = (said: Said) => said.map((p) => p.text).join('');
@@ -79,4 +79,17 @@ export function overTip(lines: Line[], nextMonthName: string): { title: string; 
   const parts = [first, second].filter(Boolean).map((l) => `${l.name} is ${amount(l)} over`);
   const more = over.length > 2 ? ` (and ${over.length - 2} more)` : '';
   return { title, body: `${parts.join(' and ')}${more}. No stress, ${nextMonthName} is a fresh start.` };
+}
+
+/**
+ * "You spent GH₵100.00 on Sending, outside your budgets." Names up to two categories.
+ * Null when everything spent was inside a budget (or there are no budgets).
+ */
+export function outsideNote(outside: { name: string; spent: number }[]): { total: number; text: string } | null {
+  const total = outside.reduce((s, c) => s + c.spent, 0);
+  if (total <= 0) return null;
+  const names = outside.map((c) => c.name);
+  const where =
+    names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names[0]}, ${names[1]} and more`;
+  return { total, text: `You spent ${formatCedis(total)} on ${where}, outside your budgets.` };
 }

@@ -23,7 +23,7 @@ import type { Account } from '@/db/types';
 import { usePendingDelete } from '@/features/transactions/usePendingDelete';
 import { budgetStatus } from '@/lib/budget';
 import { formatCedis, formatCedisShort } from '@/lib/money';
-import { overTip, pebbleSay } from '@/lib/pebbleSay';
+import { outsideNote, overTip, pebbleSay } from '@/lib/pebbleSay';
 import { periodName, type Period } from '@/lib/period';
 import { colors, palette, radius, shadow, space } from '@/theme/tokens';
 
@@ -113,6 +113,7 @@ export default function HomeScreen() {
       })
     : null;
   // Only when the whole plan is used up (mockup home-over); single overs show on Budgets.
+  const outside = overview?.hasBudgets ? outsideNote(overview.outside) : null;
   const tip = overview?.mood === 'over' ? overTip(overview.lines, nextMonthName(overview.period)) : null;
 
 
@@ -194,12 +195,23 @@ export default function HomeScreen() {
             />
             <View style={styles.pills}>
               {(overview.left ?? 0) < 0 ? (
-                <Pill tone="coral" label={`${formatCedis(-(overview.left ?? 0))} over`} />
+                <Pill tone="coral" label={`${formatCedis(-(overview.left ?? 0))} over your plan`} />
               ) : (
-                <Pill tone="lime" label={`${formatCedis(overview.left ?? 0)} left`} />
+                <Pill tone="lime" label={`${formatCedis(overview.left ?? 0)} left in your plan`} />
               )}
               <Pill label={overview.daysToGo === 0 ? 'Last day' : `${overview.daysToGo} day${overview.daysToGo === 1 ? '' : 's'} to go`} />
             </View>
+            {outside ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint="Opens Budgets"
+                onPress={() => navigation.navigate('budgets')}
+                style={({ pressed }) => [styles.outside, pressed && { opacity: 0.6 }]}>
+                <AppText variant="label" muted>
+                  {outside.text} It still counts towards your plan.
+                </AppText>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
         {overview && overview.income > 0 ? <MoneyIn income={overview.income} spent={overview.spent} /> : null}
@@ -444,6 +456,7 @@ const styles = StyleSheet.create({
   of: { alignSelf: 'flex-end', marginBottom: space[2] },
   plan: { gap: space[3], marginTop: space[4] },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  outside: { minHeight: 44, justifyContent: 'center' },
   tip: { gap: space[1], padding: space[5], borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: palette.coral.tint },
   tipButton: { alignSelf: 'flex-start', marginTop: space[2], backgroundColor: colors.card },
   sectionHead: {
