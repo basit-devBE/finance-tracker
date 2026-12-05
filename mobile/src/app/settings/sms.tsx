@@ -181,7 +181,18 @@ export default function SmsSettingsScreen() {
                 </View>
                 <Switch
                   value={state.autoAdd}
-                  onValueChange={(v) => void setSetting(db, 'sms_auto_add', v ? '1' : '0').then(load)}
+                  onValueChange={(v) =>
+                    void (async () => {
+                      // From now on only: messages already waiting stay in Review.
+                      if (v) await setSetting(db, 'sms_auto_add_at', String(Date.now()));
+                      await setSetting(db, 'sms_auto_add', v ? '1' : '0');
+                    })()
+                      .catch((e) => {
+                        console.error('Auto-add setting failed', e);
+                        setNotice('Couldn’t change that setting. Please try again.');
+                      })
+                      .finally(() => void load())
+                  }
                   accessibilityLabel="Add payments automatically"
                   trackColor={{ true: palette.mint.solid, false: colors.trackOff }}
                   thumbColor={colors.card}

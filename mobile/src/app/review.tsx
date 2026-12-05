@@ -16,7 +16,7 @@ import { listAccounts } from '@/db/accounts';
 import { listCategories } from '@/db/categories';
 import { useDb } from '@/db/DbProvider';
 import { saveCapturedSms } from '@/db/sms';
-import { addFromSms, ignoreSms, loadInbox, sameAsExisting, type InboxItem, type Unreadable } from '@/db/smsInbox';
+import { addFromSms, evaluateForAccount, ignoreSms, loadInbox, sameAsExisting, type InboxItem, type Unreadable } from '@/db/smsInbox';
 import type { Account, Category, TxKind } from '@/db/types';
 import { dayLabel, fullDateTime } from '@/lib/dates';
 import { formatCedis } from '@/lib/money';
@@ -83,9 +83,19 @@ export default function ReviewScreen() {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally {
       setBusy(null);
-      await load();
+      await load().catch((e) => console.error('Review failed to reload', e));
     }
   };
+
+  /** The user picked the wallet: re-check transfers, matches and fees for that wallet. */
+  const pickWallet = (i: InboxItem, accountId: number) =>
+    void run(i.sms.id, async () => {
+      const r = await evaluateForAccount(db, i.sms.id, accountId);
+      if (r && r !== 'linked') {
+        setItems((prev) => (prev ?? []).map((x) => (x.sms.id === i.sms.id ? r : x)));
+        setPicks((prev) => ({ ...prev, [i.sms.id]: initialPick(r) }));
+      }
+    });
 
   const add = (i: InboxItem) => {
     const p = picks[i.sms.id];
@@ -151,10 +161,11 @@ export default function ReviewScreen() {
             categories={categories}
             busy={busy === i.sms.id}
             onPick={(p) => setPicks((prev) => ({ ...prev, [i.sms.id]: p }))}
+            onPickWallet={(accountId) => pickWallet(i, accountId)}
             onChange={() => setSheetFor(i)}
             onAdd={() => void run(i.sms.id, () => add(i))}
             onIgnore={() => void run(i.sms.id, () => ignoreSms(db, i.sms.id))}
-            onSame={() => void run(i.sms.id, () => sameAsExisting(db, i.sms.id, i.match!.id, i.sms.direction!))}
+            onSame={() => void run(i.sms.id, () => sameAsExisting(db, i.sms.id, i.match!.id, i.sms.direction!, i.fee, i.elevy))}
           />
         ))}
 
@@ -200,7 +211,19 @@ export default function ReviewScreen() {
             loading={busy === 'all'}
             onPress={() =>
               void run('all', async () => {
-                for (const i of readyItems) await add(i);
+                // Carry on past one that fails, then say how it went.
+                let added = 0;
+                let failed = 0;
+                for (const i of readyItems) {
+                  try {
+                    await add(i);
+                    added++;
+                  } catch (e) {
+                    console.error('Add failed', e);
+                    failed++;
+                  }
+                }
+                if (failed) throw new Error(`Added ${added}. ${failed} couldn’t be added; try ${failed === 1 ? 'it' : 'them'} one by one.`);
               })
             }
           />
@@ -231,6 +254,7 @@ function ReviewCard({
   categories,
   busy,
   onPick,
+  onPickWallet,
   onChange,
   onAdd,
   onIgnore,
@@ -242,6 +266,7 @@ function ReviewCard({
   categories: Category[];
   busy: boolean;
   onPick: (p: Pick) => void;
+  onPickWallet: (accountId: number) => void;
   onChange: () => void;
   onAdd: () => void;
   onIgnore: () => void;
@@ -271,15 +296,16 @@ function ReviewCard({
             {account?.name ?? 'Which wallet?'} · SMS · {time}
           </AppText>
         </View>
-        {pick.accountId == null ? (
-          <View style={styles.chips}>
+        {i.candidates.length > 1 ? (
+          // Stays visible so a wrong pick can be changed; picking re-checks for that wallet.
+          <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Which wallet was this?">
             {i.candidates.map((a) => (
-              <Chip key={a.id} label={a.name} selected={false} onPress={() => onPick({ ...pick, accountId: a.id })} />
+              <Chip key={a.id} label={a.name} selected={pick.accountId === a.id} onPress={() => onPickWallet(a.id)} />
             ))}
           </View>
         ) : null}
 
-        <View style={styles.amountRow}>
+        <View style={styles.amountRow} accessible accessibilityLabel={`${out ? 'Money out' : 'Money in'}, ${formatCedis(s.amount ?? 0)}`}>
           <AppText variant="currency" color={out ? colors.muted : colors.positive}>
             {out ? '−' : '+'}GH₵
           </AppText>
@@ -305,7 +331,7 @@ function ReviewCard({
                   ? `${category.emoji} ${category.name}`
                   : 'Pick a category'
             }
-            accessibilityLabel={`${pick.kind === 'transfer' ? 'Transfer' : (category?.name ?? 'No category')}. Change`}
+            accessibilityLabel={`${pick.kind === 'transfer' ? `Transfer ${out ? 'to' : 'from'} ${other?.name ?? 'which account'}` : (category?.name ?? 'No category')}. Change`}
             left={<Icon name="down" size={14} />}
             onPress={onChange}
           />
@@ -324,7 +350,7 @@ function ReviewCard({
           {i.match ? (
             <>
               <Button label="Add anyway" variant="soft" style={styles.flex} disabled={busy || !ready(pick)} onPress={onAdd} />
-              <Button label="Same one" style={styles.flex} loading={busy} onPress={onSame} />
+              <Button label="Same one" style={styles.flex} loading={busy} disabled={busy} onPress={onSame} />
             </>
           ) : (
             <>
@@ -356,7 +382,8 @@ function ChoiceSheet({
 }) {
   const out = item.sms.direction === 'out';
   const kind = out ? 'expense' : 'income';
-  const others = accounts.filter((a) => a.id !== pick.accountId);
+  // Not the wallet itself, nor (while it's unsure) any of the wallets it could be.
+  const others = accounts.filter((a) => a.id !== pick.accountId && (pick.accountId != null || !item.candidates.some((c) => c.id === a.id)));
   return (
     <Sheet visible title={out ? 'What was it for?' : 'What was it?'} onClose={onClose}>
       <View style={styles.grid}>

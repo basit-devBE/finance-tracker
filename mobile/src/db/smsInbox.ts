@@ -36,6 +36,7 @@ export type SmsRow = {
   occurred_at: number | null;
   review_status: string;
   transaction_id: number | null;
+  created_at: number;
 };
 
 export type Suggestion = { kind: TxKind; categoryId: number | null; toAccountId: number | null; fromAccountId: number | null };
@@ -60,16 +61,23 @@ export type InboxItem = {
 export type Unreadable = { sms: SmsRow; accountId: number | null };
 
 const DAY = 86_400_000;
-
 // ---------- routing (step 2) ----------
 
 type Routed = { kind: 'account'; account: Account } | { kind: 'ask'; candidates: Account[] } | { kind: 'none' };
 
+/** Change to the wallet a message describes, fees included. */
+const changeOf = (sms: SmsRow) =>
+  sms.direction === 'in' ? (sms.amount ?? 0) - (sms.fee ?? 0) : -((sms.amount ?? 0) + (sms.fee ?? 0) + (sms.elevy ?? 0));
+
+/** A hidden charge is at most this much (spec §3.9 step 6). */
+const feeSized = (amount: number) => Math.max(200, amount * 0.03);
+
 /**
  * Spec §3.9 step 2: drop wallets set to another SIM; one set to this SIM wins; else the only
- * one left; else the one whose balance fits the message; else ask. None left → no account.
+ * one left; else the one whose balance fits the message (allowing a fee-sized gap when the
+ * format hides its fee); else ask. None left → no account.
  */
-export async function routeSms(db: Db, sms: SmsRow, providerAccounts: Account[]): Promise<Routed> {
+export async function routeSms(db: Db, sms: SmsRow, providerAccounts: Account[], feeStated = true): Promise<Routed> {
   let left = providerAccounts;
   if (sms.sim_slot != null) {
     left = left.filter((a) => a.sim_slot == null || a.sim_slot === sms.sim_slot);
@@ -79,11 +87,11 @@ export async function routeSms(db: Db, sms: SmsRow, providerAccounts: Account[])
   if (left.length === 0) return { kind: 'none' };
   if (left.length === 1) return { kind: 'account', account: left[0] };
   if (sms.balance_after != null && sms.amount != null && sms.occurred_at != null) {
-    const change = sms.direction === 'in' ? sms.amount - (sms.fee ?? 0) : -(sms.amount + (sms.fee ?? 0) + (sms.elevy ?? 0));
     const fits: Account[] = [];
     for (const a of left) {
       const before = await accountBalance(db, a.id, sms.occurred_at - 1);
-      if (Math.abs(before + change - sms.balance_after) <= 1) fits.push(a);
+      const missing = before + changeOf(sms) - sms.balance_after; // > 0: more left than the text says
+      if (Math.abs(missing) <= 1 || (!feeStated && missing > 0 && missing <= feeSized(sms.amount))) fits.push(a);
     }
     if (fits.length === 1) return { kind: 'account', account: fits[0] };
   }
@@ -100,13 +108,14 @@ const reparse = (sms: SmsRow): SmsParsed | null => {
 
 /** Spec §3.9 step 6: a hidden charge, worked out from the balance; only if fee-sized. */
 async function workedOutFee(db: Db, sms: SmsRow, parsed: SmsParsed, accountId: number): Promise<number> {
-  if (parsed.feeStated || sms.balance_after == null || sms.amount == null || sms.occurred_at == null) return sms.fee ?? 0;
+  const stated = sms.fee ?? 0;
+  if (parsed.feeStated || sms.balance_after == null || sms.amount == null || sms.occurred_at == null) return stated;
   const before = await accountBalance(db, accountId, sms.occurred_at - 1);
-  const fee = before - sms.amount - sms.balance_after - (sms.fee ?? 0) - (sms.elevy ?? 0);
-  return fee > 0 && fee <= Math.max(200, sms.amount * 0.03) ? (sms.fee ?? 0) + fee : (sms.fee ?? 0);
+  const hidden = before + changeOf(sms) - sms.balance_after;
+  return hidden > 0 && hidden <= feeSized(sms.amount) ? stated + hidden : stated;
 }
 
-/** Keys a counterparty is remembered by (spec §2.6b): its number, its name, its bank/network. */
+/** Keys a counterparty is remembered by (spec §2.6b): its number, its name, its bank. */
 function counterpartyKeys(sms: SmsRow): string[] {
   const keys: string[] = [];
   if (sms.counterparty_number) keys.push(sms.counterparty_number);
@@ -115,9 +124,32 @@ function counterpartyKeys(sms: SmsRow): string[] {
   return keys;
 }
 
+/** Read once per inbox run, not once per message. */
+type Context = {
+  accounts: Account[];
+  categories: Category[];
+  owner: string | null;
+  learnt: Map<string, number>;
+};
+
+async function loadContext(db: Db): Promise<Context> {
+  const [accounts, categories, owner, learnt] = await Promise.all([
+    db.all<Account>('SELECT * FROM accounts WHERE archived_at IS NULL ORDER BY sort_order, id'),
+    db.all<Category>('SELECT * FROM categories WHERE archived_at IS NULL AND hidden = 0 ORDER BY kind, sort_order, id'),
+    getSetting(db, 'owner_name'),
+    db.all<{ counterparty_key: string; account_id: number }>('SELECT counterparty_key, account_id FROM counterparty_accounts'),
+  ]);
+  return {
+    accounts,
+    categories,
+    owner: owner?.toLowerCase().replace(/\s+/g, ' ').trim() || null,
+    learnt: new Map(learnt.map((r) => [r.counterparty_key, r.account_id])),
+  };
+}
+
 /** Spec §3.9 step 3: the user's own account on the other side, if this is a transfer to/from yourself. */
-async function ownCounterparty(db: Db, sms: SmsRow, accounts: Account[], thisAccount: number): Promise<number | null> {
-  const others = accounts.filter((a) => a.id !== thisAccount);
+function ownCounterparty(sms: SmsRow, ctx: Context, thisAccount: number): number | null {
+  const others = ctx.accounts.filter((a) => a.id !== thisAccount);
   const number = sms.counterparty_number ? normalizeGhanaPhone(sms.counterparty_number) : null;
   if (number) {
     const byPhone = others.find((a) => a.phone_number === number);
@@ -129,18 +161,18 @@ async function ownCounterparty(db: Db, sms: SmsRow, accounts: Account[], thisAcc
     if (byHolder) return byHolder.id;
   }
   for (const key of counterpartyKeys(sms)) {
-    const learnt = await db.first<{ account_id: number }>('SELECT account_id FROM counterparty_accounts WHERE counterparty_key = ?', [key]);
-    if (learnt && others.some((a) => a.id === learnt.account_id)) return learnt.account_id;
+    const learnt = ctx.learnt.get(key);
+    if (learnt != null && others.some((a) => a.id === learnt)) return learnt;
   }
-  // The owner's own name on another network ("sent to … - KWAME ASANTE on MTN") → that network's
-  // wallet, if there's exactly one.
-  const owner = (await getSetting(db, 'owner_name'))?.toLowerCase().replace(/\s+/g, ' ').trim();
-  if (owner && name && owner === name) {
+  // The owner's own name on another network → that network's wallet, if there's exactly one.
+  if (ctx.owner && name && ctx.owner === name) {
     const net = sms.counterparty_network;
-    const sameNet = others.filter((a) => (net === 'mtn' || net === 'telecel' || net === 'at' ? a.provider === net : net?.endsWith('bank') ? a.kind === 'bank' : false));
+    const sameNet = others.filter((a) =>
+      net === 'mtn' || net === 'telecel' || net === 'at' ? a.provider === net : net?.endsWith('bank') ? a.kind === 'bank' : false,
+    );
     if (sameNet.length === 1) return sameNet[0].id;
   }
-  // A bank named in the message ("GIPS Transfer from GCB Bank") and exactly one account at that bank.
+  // "GIPS Transfer from GCB Bank" and exactly one GCB account.
   if (sms.counterparty_network === 'gcb bank') {
     const gcb = others.filter((a) => a.provider === 'gcb');
     if (gcb.length === 1) return gcb[0].id;
@@ -148,39 +180,52 @@ async function ownCounterparty(db: Db, sms: SmsRow, accounts: Account[], thisAcc
   return null;
 }
 
-/** The other half of a transfer already recorded (from the other wallet's SMS or by hand). */
-async function otherHalf(db: Db, sms: SmsRow, accountId: number): Promise<Transaction | null> {
+/** Day bounds around a time: the previous, same and next calendar day (transfers can cross midnight). */
+function aroundDay(t: number): [number, number] {
+  const d = new Date(t);
+  return [new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).getTime(), new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2).getTime()];
+}
+
+/**
+ * A transfer already recorded, with this account on the side this message describes, the same
+ * amount, around the same time, and no message linked on this side yet. `otherAccount` narrows
+ * it to transfers whose other side is that account.
+ */
+async function otherHalf(db: Db, sms: SmsRow, accountId: number, otherAccount: number | null): Promise<Transaction | null> {
   if (sms.amount == null || sms.occurred_at == null) return null;
-  const side = sms.direction === 'out' ? 'account_id' : 'to_account_id';
-  const d = new Date(sms.occurred_at);
-  const from = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).getTime();
-  const to = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  const out = sms.direction === 'out';
+  const [from, to] = aroundDay(sms.occurred_at);
   return db.first<Transaction>(
     `SELECT t.* FROM transactions t
-     WHERE t.kind = 'transfer' AND t.parent_id IS NULL AND t.${side} = ? AND t.amount = ?
+     WHERE t.kind = 'transfer' AND t.parent_id IS NULL AND t.${out ? 'account_id' : 'to_account_id'} = ? AND t.amount = ?
+       AND (? IS NULL OR t.${out ? 'to_account_id' : 'account_id'} = ?)
        AND t.occurred_at >= ? AND t.occurred_at < ?
        AND NOT EXISTS (SELECT 1 FROM sms_messages s WHERE s.transaction_id = t.id AND s.direction = ?)
-     ORDER BY ABS(t.occurred_at - ?) LIMIT 1`,
-    [accountId, sms.amount, from, to, sms.direction, sms.occurred_at],
+     ORDER BY ABS(t.occurred_at - ?), t.id LIMIT 1`,
+    [accountId, sms.amount, otherAccount, otherAccount, from, to, sms.direction, sms.occurred_at],
   );
 }
 
-/** Spec §3.9 step 4: a hand-entered entry of the same shape, account, day and amount, not yet linked. */
-async function manualMatch(db: Db, sms: SmsRow, accountId: number): Promise<(Transaction & { category_name: string | null }) | null> {
+/**
+ * Spec §3.9 step 4: an entry of the same shape, account, day and amount with no message linked.
+ * Hand-entered ones, and transfers recorded from the other wallet's SMS (when this message
+ * didn't look like a transfer to yourself, Review asks rather than linking). Never adjustments.
+ */
+async function possibleMatch(db: Db, sms: SmsRow, accountId: number): Promise<(Transaction & { category_name: string | null }) | null> {
   if (sms.amount == null || sms.occurred_at == null) return null;
   const d = new Date(sms.occurred_at);
   const from = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const shape =
     sms.direction === 'out'
-      ? `((t.kind = 'expense' AND t.account_id = ?) OR (t.kind = 'transfer' AND t.account_id = ?))`
-      : `((t.kind = 'income' AND t.account_id = ?) OR (t.kind = 'transfer' AND t.to_account_id = ?))`;
+      ? `((t.kind = 'expense' AND t.account_id = ? AND t.source = 'manual') OR (t.kind = 'transfer' AND t.account_id = ?))`
+      : `((t.kind = 'income' AND t.account_id = ? AND t.source = 'manual') OR (t.kind = 'transfer' AND t.to_account_id = ?))`;
   return db.first<Transaction & { category_name: string | null }>(
     `SELECT t.*, c.name AS category_name FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
-     WHERE t.source = 'manual' AND t.parent_id IS NULL AND ${shape} AND t.amount = ?
+     WHERE t.parent_id IS NULL AND ${shape} AND t.amount = ? AND COALESCE(c.hidden, 0) = 0
        AND t.occurred_at >= ? AND t.occurred_at < ?
-       AND NOT EXISTS (SELECT 1 FROM sms_messages s WHERE s.transaction_id = t.id)
-     ORDER BY ABS(t.occurred_at - ?) LIMIT 1`,
-    [accountId, accountId, sms.amount, from, from + DAY, sms.occurred_at],
+       AND NOT EXISTS (SELECT 1 FROM sms_messages s WHERE s.transaction_id = t.id AND s.direction = ?)
+     ORDER BY ABS(t.occurred_at - ?), t.id LIMIT 1`,
+    [accountId, accountId, sms.amount, from - DAY, from + 2 * DAY, sms.direction, sms.occurred_at],
   );
 }
 
@@ -205,19 +250,90 @@ async function suggestCategory(db: Db, sms: SmsRow, hint: SmsHint, kind: 'expens
   return byKey('received');
 }
 
+// ---------- evaluating one message ----------
+
+type Evaluated = { kind: 'item'; item: InboxItem } | { kind: 'linked' };
+
+/**
+ * Everything Review needs for one message on a given account (or none yet). Links it
+ * automatically only when it's clearly the other half of your own transfer (step 3).
+ */
+async function evaluate(db: Db, ctx: Context, sms: SmsRow, parsed: SmsParsed, accountId: number | null, candidates: Account[]): Promise<Evaluated> {
+  let selfOther: number | null = null;
+  let fee = sms.fee ?? 0;
+  let match: InboxItem['match'] = null;
+  if (accountId != null) {
+    selfOther = ownCounterparty(sms, ctx, accountId);
+    fee = await workedOutFee(db, sms, parsed, accountId);
+    if (selfOther != null) {
+      const half = await otherHalf(db, sms, accountId, selfOther);
+      if (half) {
+        const linked = await linkSmsToTransaction(db, sms.id, half.id, sms.direction === 'out' ? fee : 0, sms.elevy ?? 0);
+        if (linked) return { kind: 'linked' };
+      }
+    }
+    const m = await possibleMatch(db, sms, accountId);
+    if (m) {
+      match = {
+        id: m.id,
+        label: m.note || m.payee || `${m.category_name ?? (m.kind === 'transfer' ? 'Transfer' : 'Entry')} · ${formatCedis(m.amount)}`,
+      };
+    }
+  }
+
+  let suggestion: Suggestion;
+  const cash = ctx.accounts.find((a) => a.kind === 'cash' && a.id !== accountId);
+  const other = selfOther ?? (parsed.hint === 'cash_out' || parsed.hint === 'cash_in' ? (cash?.id ?? null) : null);
+  if (other != null) {
+    suggestion =
+      sms.direction === 'out'
+        ? { kind: 'transfer', categoryId: null, fromAccountId: accountId, toAccountId: other }
+        : { kind: 'transfer', categoryId: null, fromAccountId: other, toAccountId: accountId };
+  } else {
+    const kind = sms.direction === 'out' ? 'expense' : 'income';
+    suggestion = { kind, categoryId: await suggestCategory(db, sms, parsed.hint, kind, ctx.categories), fromAccountId: accountId, toAccountId: null };
+  }
+  return {
+    kind: 'item',
+    item: { sms, parsed, accountId, candidates, fee, elevy: sms.elevy ?? 0, match, selfTransfer: selfOther != null, suggestion },
+  };
+}
+
+/**
+ * Review: the user picked the wallet for a message the app couldn't place. Re-run the
+ * account-specific checks (transfer halves, matches, hidden fee) for that wallet.
+ */
+export async function evaluateForAccount(db: Db, smsId: number, accountId: number): Promise<InboxItem | 'linked' | null> {
+  const ctx = await loadContext(db);
+  const sms = await db.first<SmsRow>("SELECT * FROM sms_messages WHERE id = ? AND review_status = 'pending'", [smsId]);
+  if (!sms) return null;
+  const parsed = reparse(sms);
+  if (!parsed) return null;
+  const candidates = ctx.accounts.filter((a) => a.kind === 'momo' && a.provider === sms.provider);
+  const r = await evaluate(db, ctx, sms, parsed, accountId, candidates);
+  return r.kind === 'linked' ? 'linked' : r.item;
+}
+
 // ---------- the inbox ----------
+
+type InboxResult = { items: InboxItem[]; unreadable: Unreadable[]; noAccount: number };
+let running: Promise<InboxResult> | null = null;
 
 /**
  * Run the automatic steps over waiting messages, then return what Review should show.
- * Automatic: no wallet for it → `no_account`; dated before its account was added → `ignored`
- * (already in the opening balance); the other half of a transfer already recorded → `matched`.
+ * Automatic: no wallet for it → `no_account`; dated before its account (or every possible
+ * account) was added → `ignored`; clearly the other half of your own transfer → `matched`.
+ * One run at a time: overlapping calls (Review focus, a sync) share it.
  */
-export async function loadInbox(db: Db): Promise<{ items: InboxItem[]; unreadable: Unreadable[]; noAccount: number }> {
-  const [accounts, categories] = await Promise.all([
-    db.all<Account>('SELECT * FROM accounts WHERE archived_at IS NULL ORDER BY sort_order, id'),
-    db.all<Category>('SELECT * FROM categories WHERE archived_at IS NULL AND hidden = 0 ORDER BY kind, sort_order, id'),
-  ]);
-  // Messages waiting, plus no_account ones (a wallet may have been added since).
+export function loadInbox(db: Db): Promise<InboxResult> {
+  running ??= runInbox(db).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function runInbox(db: Db): Promise<InboxResult> {
+  const ctx = await loadContext(db);
   const rows = await db.all<SmsRow>(
     `SELECT * FROM sms_messages
      WHERE review_status IN ('pending', 'no_account') AND parse_status IN ('parsed', 'unrecognised')
@@ -228,9 +344,14 @@ export async function loadInbox(db: Db): Promise<{ items: InboxItem[]; unreadabl
   let noAccount = 0;
 
   for (const sms of rows) {
-    const providerAccounts = accounts.filter((a) => a.kind === 'momo' && a.provider === sms.provider);
-    const routed = await routeSms(db, sms, providerAccounts);
-    const setStatus = (status: string) => db.transaction((tx) => tx.run('UPDATE sms_messages SET review_status = ? WHERE id = ?', [status, sms.id]));
+    const providerAccounts = ctx.accounts.filter((a) => a.kind === 'momo' && a.provider === sms.provider);
+    const parsed = sms.parse_status === 'parsed' ? reparse(sms) : null;
+    const routed = await routeSms(db, sms, providerAccounts, parsed?.feeStated ?? true);
+    // Only from a state the app set itself: never overrides what the user just did.
+    const setStatus = (status: string) =>
+      db.transaction((tx) =>
+        tx.run("UPDATE sms_messages SET review_status = ? WHERE id = ? AND review_status IN ('pending', 'no_account')", [status, sms.id]),
+      );
 
     if (routed.kind === 'none') {
       if (sms.review_status !== 'no_account') await setStatus('no_account');
@@ -239,110 +360,71 @@ export async function loadInbox(db: Db): Promise<{ items: InboxItem[]; unreadabl
     }
     if (sms.review_status === 'no_account') await setStatus('pending');
     const accountId = routed.kind === 'account' ? routed.account.id : null;
-    const account = routed.kind === 'account' ? routed.account : null;
+    const candidates = routed.kind === 'ask' ? routed.candidates : [routed.account];
     const when = sms.occurred_at ?? sms.received_at;
 
-    // Already in the opening balance (spec §3.9 step 1 note).
-    if (account && when < account.opening_at) {
+    // Already in the opening balance: before its account, or before every account it could be.
+    if (candidates.every((a) => when < a.opening_at)) {
       await setStatus('ignored');
       continue;
     }
 
-    if (sms.parse_status === 'unrecognised') {
-      unreadable.push({ sms, accountId });
-      continue;
-    }
-    const parsed = reparse(sms);
     if (!parsed || sms.amount == null || sms.direction == null) {
       unreadable.push({ sms, accountId });
       continue;
     }
-
-    let selfOther: number | null = null;
-    if (accountId != null) {
-      // Step 3: the other half of a transfer already recorded → link it, nothing to review.
-      const half = await otherHalf(db, sms, accountId);
-      if (half) {
-        await linkSmsToTransaction(db, sms.id, half.id, sms.direction === 'out');
-        continue;
-      }
-      selfOther = await ownCounterparty(db, sms, accounts, accountId);
-    }
-
-    const fee = accountId != null ? await workedOutFee(db, sms, parsed, accountId) : (sms.fee ?? 0);
-    const elevy = sms.elevy ?? 0;
-    const match = accountId != null ? await manualMatch(db, sms, accountId) : null;
-
-    let suggestion: Suggestion;
-    if (selfOther != null || parsed.hint === 'cash_out' || parsed.hint === 'cash_in') {
-      // Cash out/in moves money between the wallet and cash in hand: a transfer if there's a Cash account.
-      const cash = accounts.find((a) => a.kind === 'cash');
-      const other = selfOther ?? (cash ? cash.id : null);
-      if (other != null) {
-        suggestion =
-          sms.direction === 'out'
-            ? { kind: 'transfer', categoryId: null, fromAccountId: accountId, toAccountId: other }
-            : { kind: 'transfer', categoryId: null, fromAccountId: other, toAccountId: accountId };
-      } else {
-        const kind = sms.direction === 'out' ? 'expense' : 'income';
-        suggestion = { kind, categoryId: await suggestCategory(db, sms, parsed.hint, kind, categories), fromAccountId: accountId, toAccountId: null };
-      }
-    } else {
-      const kind = sms.direction === 'out' ? 'expense' : 'income';
-      suggestion = { kind, categoryId: await suggestCategory(db, sms, parsed.hint, kind, categories), fromAccountId: accountId, toAccountId: null };
-    }
-
-    items.push({
-      sms,
-      parsed,
-      accountId,
-      candidates: routed.kind === 'ask' ? routed.candidates : account ? [account] : [],
-      fee,
-      elevy,
-      match: match
-        ? { id: match.id, label: match.note || match.payee || `${match.category_name ?? (match.kind === 'transfer' ? 'Transfer' : 'Entry')} · ${formatCedis(match.amount)}` }
-        : null,
-      selfTransfer: selfOther != null,
-      suggestion,
-    });
+    const r = await evaluate(db, ctx, sms, parsed, accountId, candidates);
+    if (r.kind === 'item') items.push(r.item);
   }
-  const autoAdded = await autoAddFromInbox(db, items);
-  return { items: items.filter((i) => !autoAdded.has(i.sms.id)), unreadable, noAccount };
+  return { items, unreadable, noAccount };
 }
 
-/** How many messages are waiting for the user (the Home/Activity card). */
+/**
+ * How many messages are waiting (the Home/Activity card). A cheap count, not a full inbox run:
+ * routing and the automatic steps happen in Review and after each sync.
+ */
 export async function inboxCount(db: Db): Promise<number> {
-  const { items, unreadable } = await loadInbox(db);
-  return items.length + unreadable.length;
+  const row = await db.first<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM sms_messages WHERE review_status = 'pending' AND parse_status IN ('parsed', 'unrecognised')",
+  );
+  return row?.n ?? 0;
 }
 
 // ---------- actions ----------
 
-/** Link a message to an existing transaction (spec §3.9 steps 3 and 4: "Same one"). */
-async function linkSmsToTransaction(db: Db, smsId: number, transactionId: number, addFees: boolean) {
-  await db.transaction(async (tx) => {
+/**
+ * Link a message to an existing transaction (steps 3 and 4: "Same one"). Only a message still
+ * waiting can be linked; returns false if it was already handled. Adds the message's fees if
+ * the entry had none (only on the side the money left from).
+ */
+async function linkSmsToTransaction(db: Db, smsId: number, transactionId: number, fee: number, elevy: number): Promise<boolean> {
+  return db.transaction(async (tx) => {
     const sms = await tx.first<SmsRow>('SELECT * FROM sms_messages WHERE id = ?', [smsId]);
     const t = await tx.first<Transaction & { fees: number }>(
       'SELECT t.*, (SELECT COUNT(*) FROM transactions f WHERE f.parent_id = t.id) AS fees FROM transactions t WHERE t.id = ?',
       [transactionId],
     );
-    if (!sms || !t) return;
-    await tx.run("UPDATE sms_messages SET review_status = 'matched', transaction_id = ? WHERE id = ?", [transactionId, smsId]);
+    if (!sms || !t) return false;
+    const { changes } = await tx.run(
+      "UPDATE sms_messages SET review_status = 'matched', transaction_id = ? WHERE id = ? AND review_status = 'pending'",
+      [transactionId, smsId],
+    );
+    if (!changes) return false;
     const patch: Parameters<typeof updateTransaction>[2] = {};
-    // The message's exact time is better than a hand-entered one (step 4).
     if (t.source === 'manual' && sms.occurred_at != null) patch.occurredAt = sms.occurred_at;
-    // Its fees, if the entry had none (only the side money left from carries them).
-    if (addFees && t.fees === 0 && ((sms.fee ?? 0) > 0 || (sms.elevy ?? 0) > 0)) {
-      patch.fee = sms.fee ?? 0;
-      patch.elevy = sms.elevy ?? 0;
+    if (t.fees === 0 && (fee > 0 || elevy > 0)) {
+      patch.fee = fee;
+      patch.elevy = elevy;
     }
     if (Object.keys(patch).length) await updateTransaction(tx, transactionId, patch);
+    return true;
   });
 }
 
-/** "Same one": this message is the entry the user already added. */
-export function sameAsExisting(db: Db, smsId: number, transactionId: number, direction: 'in' | 'out') {
-  return linkSmsToTransaction(db, smsId, transactionId, direction === 'out');
+/** "Same one": this message is the entry the user already added. Fee as shown on the card. */
+export async function sameAsExisting(db: Db, smsId: number, transactionId: number, direction: 'in' | 'out', fee: number, elevy: number) {
+  const ok = await linkSmsToTransaction(db, smsId, transactionId, direction === 'out' ? fee : 0, direction === 'out' ? elevy : 0);
+  if (!ok) throw new Error('This message was already handled.');
 }
 
 export type AddChoice = {
@@ -416,10 +498,21 @@ export async function balanceCheck(db: Db, accountId: number): Promise<BalanceCh
        AND COALESCE(s.occurred_at, s.received_at) >= ?
        AND ((s.direction = 'out' AND t.account_id = ?)
          OR (s.direction = 'in' AND ((t.kind = 'income' AND t.account_id = ?) OR (t.kind = 'transfer' AND t.to_account_id = ?))))
-     ORDER BY at DESC, s.id DESC LIMIT 1`,
+     ORDER BY at DESC, t.created_at DESC, s.id DESC LIMIT 1`,
     [account.opening_at, accountId, accountId, accountId],
   );
   if (!row) return null;
+  // Messages still waiting in Review aren't in the balance yet (spec §3.10): don't compare (or
+  // offer a fix) while any on this wallet's network is dated at or before the checked one.
+  if (account.provider) {
+    const waiting = await db.first<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM sms_messages
+       WHERE provider = ? AND review_status IN ('pending', 'no_account') AND parse_status = 'parsed'
+         AND COALESCE(occurred_at, received_at) <= ?`,
+      [account.provider, row.at],
+    );
+    if ((waiting?.n ?? 0) > 0) return null;
+  }
   const appBalance = await accountBalance(db, accountId, row.at);
   return { accountId, smsBalance: row.balance_after, appBalance, diff: row.balance_after - appBalance, at: row.at, smsId: row.id };
 }
@@ -463,24 +556,36 @@ export async function fixBalanceFromSms(db: Db, accountId: number): Promise<void
   });
 }
 
+
 // ---------- auto-add (spec §3.9 step 8) ----------
 
+/** A message saved within this long of arriving came from the live receiver, not a catch-up scan. */
+const LIVE_WINDOW_MS = 15 * 60 * 1000;
+
 /**
- * If "Add payments automatically" is on: add the messages that need no decision. Only ones that
- * arrived after SMS reading was switched on, with a known account and category, that aren't a
- * transfer to yourself or a match for something added by hand, and whose fee is known.
+ * If "Add payments automatically" is on: add the messages that need no decision. Only ones
+ * that arrived live (saved within minutes of arriving, so never found by a scan) after the
+ * switch was turned on, with a known account and category, that aren't a transfer to yourself
+ * or a possible repeat, and whose fee is known. Called only after a sync.
  */
-export async function autoAddFromInbox(db: Db, items: InboxItem[]): Promise<Set<number>> {
-  const added = new Set<number>();
-  if ((await getSetting(db, 'sms_auto_add')) !== '1') return added;
-  const since = Number(await getSetting(db, 'sms_enabled_at'));
-  if (!Number.isFinite(since) || since <= 0) return added;
+export async function autoAddFromInbox(db: Db): Promise<number> {
+  if ((await getSetting(db, 'sms_auto_add')) !== '1') return 0;
+  const since = Number(await getSetting(db, 'sms_auto_add_at'));
+  if (!Number.isFinite(since) || since <= 0) return 0;
+  const { items } = await loadInbox(db);
+  let added = 0;
   for (const i of items) {
-    if (i.sms.received_at < since || i.accountId == null || i.match || i.selfTransfer) continue;
+    const created = i.sms.created_at;
+    if (i.sms.received_at < since || created - i.sms.received_at > LIVE_WINDOW_MS) continue;
+    if (i.accountId == null || i.match || i.selfTransfer) continue;
     if (i.suggestion.kind === 'transfer' || i.suggestion.categoryId == null) continue;
     if (!i.parsed.feeStated && i.fee === (i.sms.fee ?? 0)) continue; // hidden fee couldn't be worked out
-    await addFromSms(db, i.sms.id, { accountId: i.accountId, kind: i.suggestion.kind, categoryId: i.suggestion.categoryId, fee: i.fee, elevy: i.elevy });
-    added.add(i.sms.id);
+    try {
+      await addFromSms(db, i.sms.id, { accountId: i.accountId, kind: i.suggestion.kind, categoryId: i.suggestion.categoryId, fee: i.fee, elevy: i.elevy });
+      added++;
+    } catch {
+      // Handled meanwhile (e.g. added in Review): skip.
+    }
   }
   return added;
 }

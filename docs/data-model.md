@@ -180,6 +180,7 @@ Saved whenever the user taps **"This was a transfer to/from …"**, so the same 
 | `sms_enabled` | `0` | |
 | `sms_enabled_at` | — | When SMS was switched on. Auto-add never applies to older messages. |
 | `sms_auto_add` | `0` | |
+| `sms_auto_add_at` | — | When auto-add was last switched on. Messages already waiting stay in Review. |
 | `sms_last_scan_at` | — | |
 | `app_lock` | `0` | |
 | `last_backup_at` | — | |
@@ -308,7 +309,7 @@ The mascot-moods mockup text will be updated to match this.
    - For **`out`**, that's a transfer **from** this account.
    - For **`in`**, that's a transfer **into** this account.
 
-   If it finds one, the message is linked to it (`matched`, not shown in Review). This works whichever message arrives first, and when the transfer was entered by hand. As with "Same one", the message's fee and E-levy rows are added if the transfer has none.
+   If it finds one **whose other side is the account the message names as yours**, the message is linked to it (`matched`, not shown in Review). The search covers the previous, same and next day (transfers cross midnight). A transfer that only matches on amount and day, for a message that doesn't look like a transfer to yourself, is never linked automatically: Review shows it as "Looks like you already added this" (step 4) and the user decides. This works whichever message arrives first, and when the transfer was entered by hand. As with "Same one", the message's fee and E-levy rows are added if the transfer has none.
 
    Otherwise the message is suggested as a **Transfer** (out: from this account to the matched one; in: into this account). The user picks the other account if it's unknown.
 4. **Manual-entry match.** Looks for a manual transaction on the same account, same amount, same **day**, of a matching shape (`out` ↔ expense or transfer-out, `in` ↔ income or transfer-in), not already linked to a message.
@@ -318,13 +319,14 @@ The mascot-moods mockup text will be updated to match this.
 5. Otherwise the message is **`pending`** in Review, with a suggested category: `payee_rules` (payee, kind) → `out` = Sending, `in` = Received.
 6. **Unstated fees.** Some formats take a charge without mentioning it (Telecel withdrawals, found by the Phase 8a balance check). The parser marks them `feeStated: false` (not stored: Review re-parses the kept text). When such a message is added and the account's balance just before is known, fee = balance before − amount − balance after; it's kept only if it's fee-sized (> 0 and ≤ 3% of the amount or ≤ GH₵2) and stored as a normal fee row.
 7. **Add it** creates the transaction plus fee rows (`added`). **Ignore** → `ignored`. **"This was a transfer to/from…"** is available in Review and in Details for SMS-created expenses and income. It converts the entry and remembers the counterparty (§2.6b).
-8. **Auto-add** (if on) applies only to messages received **after** `sms_enabled_at`, fully parsed, and not matching anything in step 3 or 4. A message with an unstated fee is auto-added only when its fee can be worked out (step 6). Messages found by the scan always go to Review.
+8. **Auto-add** (if on) applies only to messages that arrived **live** (saved within 15 minutes of arriving, so never ones found by a catch-up scan) **after the switch was turned on** (`sms_auto_add_at`), fully parsed, with a known wallet and category, and not matching anything in step 3 or 4. It runs after a sync, never just from opening a screen. A message with an unstated fee is auto-added only when its fee can be worked out (step 6). Messages found by the scan always go to Review.
 9. **Editing** an SMS-created transaction is allowed (amount, account, category…). The message keeps its original text.
 10. **Deleting** an SMS-created transaction marks its message(s) `deleted`, so a re-scan never brings them back.
 
 ### 3.10 Balance check (SMS vs app)
 - Only for the **newest `added` or `matched`** message per account that has `balance_after` and `occurred_at >= opening_at`. Messages still in Review aren't in the balance yet, so they're never compared.
 - Compared with the computed balance (§3.2) up to that message's time.
+- **Not compared while an earlier message waits:** if any message for that wallet's network dated at or before the checked one is still in Review (or waiting for a wallet), there's no check and no Fix, because adding it later would make the fix count it twice.
 - If they differ, the account shows "Balance differs by GH₵x". **Fix it** adds an adjustment row at `max(message time, opening_at)`, so it always lands where the balance counts it. A newer message replaces the check.
 
 ### 3.11 Deleting things
