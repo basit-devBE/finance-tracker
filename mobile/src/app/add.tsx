@@ -120,7 +120,9 @@ export default function AddScreen() {
     picks.current.set(kind, { from: accountId, to: toAccountId, category: categoryId });
     kindNow.current = next;
     setKind(next);
-    // The fee stays as it is (spec §3.3: fee rows stay with an entry whose kind changes).
+    // Editing: the fee stays (spec §3.3: fee rows stay with an entry whose kind changes).
+    // A new income starts without one.
+    if (editId == null && next === 'income') setFee(0);
     const back = picks.current.get(next);
     // Categories belong to one kind: bring back this kind's earlier pick, if any.
     setCategoryId(back?.category ?? null);
@@ -176,7 +178,8 @@ export default function AddScreen() {
 
   const shownCategories = categories.filter((c) => c.kind === kind);
   // An archived account only shows where this entry already uses it.
-  const activeAccounts = accounts.filter((a) => a.archived_at == null || a.id === ownAccounts.from);
+  const isOwn = (id: number) => id === ownAccounts.from || id === ownAccounts.to;
+  const activeAccounts = accounts.filter((a) => a.archived_at == null || isOwn(a.id));
   const accountName = (id: number | null) => accounts.find((a) => a.id === id);
   const typedTooBig = amountText.replace('.', '').length > 9;
   const noAccounts = loaded && accounts.length === 0;
@@ -208,6 +211,7 @@ export default function AddScreen() {
                 accessibilityRole="tab"
                 accessibilityLabel={k.label}
                 accessibilityState={{ selected: active }}
+                disabled={!loaded}
                 onPress={() => void switchKind(k.kind)}
                 style={[styles.segment, active && styles.segmentActive]}>
                 <AppText variant="label" color={active ? colors.ink : colors.muted}>
@@ -381,7 +385,7 @@ export default function AddScreen() {
         <Sheet visible title={sheet === 'from' ? 'Move money from' : 'Move money to'} onClose={() => setSheet(null)}>
           <View style={styles.pickList}>
             {accounts
-              .filter((a) => a.archived_at == null || a.id === (sheet === 'from' ? ownAccounts.from : ownAccounts.to))
+              .filter((a) => a.archived_at == null || isOwn(a.id))
               .map((a) => {
                 const selected = (sheet === 'from' ? accountId : toAccountId) === a.id;
                 return (
