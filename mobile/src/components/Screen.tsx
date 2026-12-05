@@ -8,10 +8,12 @@ import { colors, space } from '@/theme/tokens';
 type Props = {
   title?: string;
   children: ReactNode;
+  /** Floating content over the scroll view, e.g. the Add button. */
+  overlay?: ReactNode;
 };
 
 /** Standard tab screen: paper background, safe area at the top, large title, scrolling body. */
-export function Screen({ title, children }: Props) {
+export function Screen({ title, children, overlay }: Props) {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
@@ -22,6 +24,7 @@ export function Screen({ title, children }: Props) {
         ) : null}
         <View style={styles.body}>{children}</View>
       </ScrollView>
+      {overlay}
     </SafeAreaView>
   );
 }
