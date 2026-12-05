@@ -231,7 +231,7 @@ export default function AccountScreen() {
               </View>
               <AppText variant="caption" color={errors.sim ? colors.dangerText : colors.muted} style={styles.sectionLabel}>
                 {errors.sim ??
-                  'Messages from two wallets on the same network look alike. The SIM they arrive on tells them apart. Check Settings → Network & internet → SIMs.'}
+                  'Messages from two wallets on the same network look alike; the SIM they arrive on tells them apart. On a Pixel, SIM 1 is usually the physical SIM and SIM 2 the eSIM (see your phone’s Settings → Network & internet → SIMs).'}
               </AppText>
             </View>
           ) : null}

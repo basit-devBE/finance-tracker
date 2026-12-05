@@ -53,7 +53,13 @@ export default function SettingsScreen() {
               {i > 0 ? <Divider /> : null}
               <ListRow
                 title={a.name}
-                subtitle={a.sim_slot != null ? `SIM ${a.sim_slot + 1}` : undefined}
+                subtitle={
+                  a.sim_slot != null
+                    ? `SIM ${a.sim_slot + 1}`
+                    : a.kind === 'momo' && a.provider && accounts.filter((b) => b.kind === 'momo' && b.provider === a.provider).length > 1
+                      ? 'Pick a SIM so messages go to the right wallet'
+                      : undefined
+                }
                 left={<AccountIcon initial={a.initial} color={a.color} size={32} />}
                 value={formatCedis(balances.get(a.id) ?? 0)}
                 onPress={() => router.push({ pathname: '/account/[id]', params: { id: String(a.id) } })}

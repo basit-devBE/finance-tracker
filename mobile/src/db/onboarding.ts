@@ -48,8 +48,12 @@ export function validateDraftAccounts(accounts: DraftAccount[]): Record<string, 
   const errors: Record<string, string> = {};
   const enabled = accounts.filter((a) => a.enabled);
   if (enabled.length === 0) errors.accounts = 'Turn on at least one account.';
+  const seen = new Set<string>();
   for (const a of enabled) {
-    if (!a.name.trim()) errors[`${a.key}.name`] = 'Give it a name.';
+    const lower = a.name.trim().toLowerCase();
+    if (!lower) errors[`${a.key}.name`] = 'Give it a name.';
+    else if (seen.has(lower)) errors[`${a.key}.name`] = 'Two accounts can’t have the same name.';
+    seen.add(lower);
     if (a.balanceText.trim() !== '' && parseCedis(a.balanceText) == null) {
       errors[`${a.key}.balance`] = 'Enter an amount like 812.40';
     }
@@ -93,6 +97,9 @@ export async function completeOnboarding(db: Db, input: OnboardingInput, now: nu
       } catch (e) {
         if (e instanceof DataError && e.field === 'phoneNumber') {
           throw new OnboardingError({ [`${a.key}.phone`]: e.message });
+        }
+        if (e instanceof DataError && e.field === 'name') {
+          throw new OnboardingError({ [`${a.key}.name`]: e.message });
         }
         throw e;
       }

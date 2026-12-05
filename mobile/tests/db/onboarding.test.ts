@@ -70,3 +70,13 @@ test('a double tap can’t create the accounts twice', async () => {
   await Promise.all([completeOnboarding(db, input), completeOnboarding(db, input)]);
   assert.equal((await listAccounts(db)).length, 4);
 });
+
+test('two accounts with the same name are caught before saving', async () => {
+  const errs = validateDraftAccounts([
+    ...drafts(),
+    { key: 'custom1', name: ' cash ', kind: 'cash', provider: null, initial: 'C', color: 'mint', enabled: true, balanceText: '', phoneText: '' },
+  ]);
+  assert.equal(errs['custom1.name'], 'Two accounts can’t have the same name.');
+  // A disabled duplicate doesn't matter.
+  assert.deepEqual(validateDraftAccounts(drafts({ at: { name: 'MTN MoMo' } })), {});
+});

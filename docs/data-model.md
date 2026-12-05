@@ -44,7 +44,7 @@ The screen designs this matches are in `.chat/canvases/finance-tracker/screens/`
 
 - **Several accounts per provider are allowed** (e.g. two MTN numbers). Schema v1 allowed only one; v2 drops that rule.
 - At most **one active account per SIM slot** (partial unique index): a SIM carries one wallet.
-- Active account **names are unique** (ignoring case), so two MTN wallets can be told apart everywhere.
+- Active account **names are unique** (ignoring case), so two MTN wallets can be told apart everywhere. Enforced in code, not by an index, so a v1 database with clashing names still upgrades; editing such an account asks for a new name.
 
 ### 2.2 `categories`
 | Column | Type | Notes |
@@ -130,7 +130,7 @@ Only messages from **allow-listed senders** (MTN MoMo and Telecel Cash sender ID
 | sender | TEXT | Sender ID |
 | body | TEXT? | Full text. **Set to null** for `not_money` messages (promos), keeping only the fingerprint. |
 | received_at | INTEGER | |
-| sim_slot | INTEGER? | Dual-SIM phones |
+| sim_slot | INTEGER? | Which SIM it arrived on: 0 = SIM 1, 1 = SIM 2, null if unknown. Android reports a **subscription ID** (on the live broadcast and in the inbox's `sub_id`), not the slot; capture maps it with `SubscriptionManager.getActiveSubscriptionInfo(id).getSimSlotIndex()` and stores null if that fails (e.g. an old message from a SIM since removed). |
 | fingerprint | TEXT **unique** | Hash of `sender + body + local day of received_at`. There's no exact timestamp, because the live receiver and the inbox scan report slightly different times. A genuinely repeated message on another day is still kept. |
 | provider | TEXT? | `mtn` · `telecel` |
 | parser_version | INTEGER | So `unrecognised` messages can be re-parsed when new formats are added. |
@@ -282,7 +282,13 @@ The mascot-moods mockup text will be updated to match this.
 1. **Arrives** (live) or is **found** by the catch-up scan. Messages from non-allow-listed senders are skipped.
 2. **Parsed first, then inserted** with `INSERT OR IGNORE`, so a repeat (same fingerprint, or same provider transaction ID) is dropped by the database.
    - **Re-parsing** an `unrecognised` message with a newer parser: if the transaction ID it finds already belongs to another message, the row is set to `duplicate` and its ID left empty.
-   - **Which account** (schema v2): among the provider's active accounts, pick (1) the one whose `sim_slot` equals the message's `sim_slot`; else (2) if there's only one, that one; else (3) the one whose expected balance fits the balance stated in the message (balance before ± amount, §3.10); else (4) leave it for Review, which asks "Which MTN account was this?".
+   - **Which account** (schema v2), among the provider's active accounts:
+     1. If the message's SIM is known, **drop accounts set to a different SIM** (they can't be it). If one left is set to that SIM, that's the account.
+     2. If exactly one account is left, that one (e.g. the only wallet, or the only one still "Not sure").
+     3. If several are left, the one whose expected balance fits the balance stated in the message (balance before ± amount, §3.10).
+     4. Otherwise Review asks "Which MTN account was this?".
+   - If **none** is left (the SIM is known and every wallet on this network is set to another SIM), the message is `no_account`, listed as "Add your other MTN wallet". It never falls back to a wallet on another SIM.
+   - **Setting or changing an account's SIM** re-runs these steps for its provider's messages still `pending` or `no_account`, like adding an account does.
    - If the provider has **no active account**, the message is set to `no_account`. It isn't counted in Review's badge, and is listed under "Add an MTN MoMo account to track these". **When that account is added**, those messages go back through steps 3–5.
 3. **Self-transfer detection.** It's a transfer to or from yourself if any of these hold:
    - `counterparty_number` equals one of your accounts' `phone_number`;
@@ -536,7 +542,7 @@ PRAGMA user_version = 1;
 
 Migration 2 (several wallets per provider, told apart by SIM):
 ```sql
-DROP INDEX accounts_active_provider;
+DROP INDEX IF EXISTS accounts_active_provider;
 ALTER TABLE accounts ADD COLUMN sim_slot INTEGER CHECK (sim_slot IN (0, 1));
 CREATE UNIQUE INDEX accounts_active_sim ON accounts(sim_slot)
   WHERE sim_slot IS NOT NULL AND archived_at IS NULL;
