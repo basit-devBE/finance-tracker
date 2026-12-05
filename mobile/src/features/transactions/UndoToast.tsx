@@ -1,3 +1,4 @@
+import { usePathname } from 'expo-router';
 import { useEffect } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +16,7 @@ import { usePendingDelete } from './usePendingDelete';
 export function UndoToast() {
   const pending = usePendingDelete();
   const insets = useSafeAreaInsets();
+  const pathname = usePathname();
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -23,7 +25,8 @@ export function UndoToast() {
     return () => sub.remove();
   }, []);
 
-  if (!pending?.canUndo) return null;
+  // Not over the Add screen, where it would sit on the keypad. The delete still runs on time.
+  if (!pending?.canUndo || pathname.startsWith('/add')) return null;
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + 168 }]}>
       <View style={styles.toast} accessibilityLiveRegion="polite">

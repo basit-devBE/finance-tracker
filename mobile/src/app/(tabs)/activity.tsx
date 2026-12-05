@@ -65,10 +65,14 @@ export default function ActivityScreen() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [monthSheet, setMonthSheet] = useState(false);
   const [focusTick, setFocusTick] = useState(0);
+  const [today, setToday] = useState(() => new Date());
 
   // Wait a moment after typing before searching.
   useEffect(() => {
-    const t = setTimeout(() => setQuery(search), 200);
+    const t = setTimeout(() => {
+      setQuery(search);
+      setLimit(PAGE);
+    }, 200);
     return () => clearTimeout(t);
   }, [search]);
 
@@ -76,10 +80,12 @@ export default function ActivityScreen() {
   useFocusEffect(
     useCallback(() => {
       setFocusTick((n) => n + 1);
+      setToday(new Date());
     }, []),
   );
 
-  const options = useMemo(() => (startDay ? monthOptions(startDay, new Date()) : []), [startDay]);
+  // Rebuilt on focus too, so "This month" moves on if the app stays open past a month's end.
+  const options = useMemo(() => (startDay ? monthOptions(startDay, today) : []), [startDay, today]);
   const month = options.find((o) => o.key === monthKey) ?? options[0];
 
   useEffect(() => {
@@ -138,14 +144,22 @@ export default function ActivityScreen() {
           style={styles.searchInput}
         />
         {search ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} onPress={() => setSearch('')}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clear}>
             <Icon name="close" size={18} color={colors.muted} />
           </Pressable>
         ) : null}
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.bleed}>
         {TYPES.map((t) => (
-          <Chip key={t.label} label={t.label} selected={kind === t.kind} onPress={() => setKind(t.kind)} />
+          <Chip
+            key={t.label}
+            label={t.label}
+            selected={kind === t.kind}
+            onPress={() => {
+              setKind(t.kind);
+              setLimit(PAGE);
+            }}
+          />
         ))}
         <Chip
           label={month ? (month.period ? periodName(month.period) : 'All time') : 'Month'}
@@ -206,15 +220,14 @@ export default function ActivityScreen() {
               <AppText muted style={styles.center}>
                 {narrowed
                   ? 'Nothing matches.'
-                  : month?.period && month !== options[0]
-                    ? `Nothing in ${periodName(month.period)}.`
+                  : month?.period
+                    ? `Nothing in ${periodName(month.period)} yet. Tap Add to record an expense, income or transfer.`
                     : 'Nothing here yet. Tap Add to record an expense, income or transfer.'}
               </AppText>
               {narrowed ? (
                 <Button
                   label="Clear filters"
                   variant="soft"
-                  size="sm"
                   onPress={() => {
                     setSearch('');
                     setKind(null);
@@ -271,6 +284,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     backgroundColor: colors.canvas,
   },
+  clear: { width: 44, height: 44, marginRight: -space[3], alignItems: 'center', justifyContent: 'center' },
   searchInput: { flex: 1, fontFamily: fonts.body, fontSize: fontSize.md, color: colors.ink, paddingVertical: 0 },
   bleed: { marginHorizontal: -space[5], flexGrow: 0 },
   chips: { gap: space[2], paddingHorizontal: space[5] },

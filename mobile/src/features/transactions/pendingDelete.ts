@@ -56,6 +56,7 @@ export async function flushPendingDelete(): Promise<void> {
 }
 
 export function scheduleDelete(id: number, label: string, run: () => Promise<void>, ms = UNDO_MS): void {
+  if (pending?.id === id) return; // already waiting (e.g. a double tap)
   // Only one Undo at a time: finish the previous delete first.
   if (pending) void flushPendingDelete();
   const timer = setTimeout(() => void flushPendingDelete(), ms);

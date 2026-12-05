@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -26,6 +26,7 @@ export default function TransactionScreen() {
   const db = useDb();
   const [data, setData] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const removing = useRef(false);
 
   // Reload on focus so it shows the changes after Edit.
   useFocusEffect(
@@ -78,7 +79,7 @@ export default function TransactionScreen() {
   const from = accounts.get(t.account_id);
   const to = t.to_account_id != null ? accounts.get(t.to_account_id) : undefined;
   const name = (a?: Account) => (a ? `${a.name}${a.archived_at != null ? ' (archived)' : ''}` : 'Removed account');
-  const written = t.note?.trim() || t.payee?.trim();
+  const written = t.payee?.trim() || t.note?.trim(); // same order as lists (spec §2.3)
   const headline =
     t.kind === 'transfer'
       ? `${from?.name ?? 'Account'} → ${to?.name ?? 'account'}`
@@ -87,7 +88,12 @@ export default function TransactionScreen() {
   const sign = t.kind === 'income' ? '+' : t.kind === 'expense' ? '−' : '';
   const label = written ?? (t.kind === 'transfer' ? 'Transfer' : (category?.name ?? 'Transaction'));
 
+  // Spec §3.2: dated before the account was added, so it's already in the opening balance.
+  const backdated = [from, to].filter((a): a is Account => !!a && t.occurred_at < a.opening_at);
+
   const remove = () => {
+    if (removing.current) return; // a double tap must not skip the Undo window
+    removing.current = true;
     // Hidden straight away; really deleted after the 5-second Undo window (UndoToast).
     scheduleDelete(t.id, label, () => deleteTransaction(db, t.id));
     router.back();
@@ -160,6 +166,12 @@ export default function TransactionScreen() {
           <ListRow title="Added" value={t.source === 'sms' ? 'From SMS' : 'By you'} />
         </Card>
 
+        {backdated.length ? (
+          <AppText variant="caption" style={styles.center}>
+            Before you added {backdated.map((a) => a.name).join(' and ')}, so{' '}
+            {backdated.length > 1 ? 'their balances didn’t' : 'its balance didn’t'} change.
+          </AppText>
+        ) : null}
         {t.fee + t.elevy > 0 && t.kind !== 'income' ? (
           <AppText variant="caption" style={styles.center}>
             {t.kind === 'transfer'
