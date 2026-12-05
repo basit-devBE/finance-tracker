@@ -51,17 +51,35 @@ export default function ReviewScreen() {
   const [sheetFor, setSheetFor] = useState<InboxItem | null>(null);
   const [busy, setBusy] = useState<number | 'all' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Wallets the user picked on unsure cards: re-applied (and re-checked) on every reload.
+  const [walletPicks, setWalletPicks] = useState<Record<number, number>>({});
 
   const load = useCallback(async () => {
     const [inbox, accs, cats] = await Promise.all([loadInbox(db), listAccounts(db), listCategories(db)]);
+    const evaluated = await Promise.all(
+      inbox.items.map(async (i) => {
+        const wallet = walletPicks[i.sms.id];
+        if (wallet == null || i.accountId != null) return i;
+        return (await evaluateForAccount(db, i.sms.id, wallet)) ?? i;
+      }),
+    );
+    inbox.items = evaluated;
     setItems(inbox.items);
     setUnreadable(inbox.unreadable);
     setNoAccount(inbox.noAccount);
     setAccounts(accs);
     setCategories(cats);
     // Keep choices already made on cards that are still here; start new ones from the suggestion.
-    setPicks((prev) => Object.fromEntries(inbox.items.map((i) => [i.sms.id, prev[i.sms.id] ?? initialPick(i)])));
-  }, [db]);
+    setPicks((prev) =>
+      Object.fromEntries(
+        inbox.items.map((i) => {
+          const before = prev[i.sms.id];
+          // A fresh wallet pick resets the suggestion for that wallet; otherwise keep the user's choices.
+          return [i.sms.id, before && before.accountId === i.accountId ? before : initialPick(i)];
+        }),
+      ),
+    );
+  }, [db, walletPicks]);
 
   useFocusEffect(
     useCallback(() => {
@@ -88,14 +106,10 @@ export default function ReviewScreen() {
   };
 
   /** The user picked the wallet: re-check transfers, matches and fees for that wallet. */
-  const pickWallet = (i: InboxItem, accountId: number) =>
-    void run(i.sms.id, async () => {
-      const r = await evaluateForAccount(db, i.sms.id, accountId);
-      if (r && r !== 'linked') {
-        setItems((prev) => (prev ?? []).map((x) => (x.sms.id === i.sms.id ? r : x)));
-        setPicks((prev) => ({ ...prev, [i.sms.id]: initialPick(r) }));
-      }
-    });
+  const pickWallet = (i: InboxItem, accountId: number) => {
+    setWalletPicks((prev) => ({ ...prev, [i.sms.id]: accountId }));
+    // load() re-runs with the new pick (it depends on walletPicks via useFocusEffect's callback).
+  };
 
   const add = (i: InboxItem) => {
     const p = picks[i.sms.id];

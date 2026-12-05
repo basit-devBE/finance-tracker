@@ -116,8 +116,9 @@ export function syncSms(db: Db): Promise<number> {
       await setSetting(db, 'sms_last_scan_at', String(Math.round(newest)));
       // Run the inbox's automatic steps now (link transfer halves, auto-add if it's on).
       if (added || reread) {
-        await loadInbox(db);
+        // One inbox run: the automatic steps, then auto-add (if on) on its result.
         const auto = await autoAddFromInbox(db);
+        if (auto === 0 && (await getSetting(db, 'sms_auto_add')) !== '1') await loadInbox(db);
         if (__DEV__ && auto) console.log(`[sms] auto-added ${auto}`);
       }
       return added;
