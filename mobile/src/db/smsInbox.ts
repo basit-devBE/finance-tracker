@@ -1,3 +1,4 @@
+import { formatCedis } from '../lib/money.ts';
 import { normalizeGhanaPhone } from '../lib/phone.ts';
 import { parseSms, type SmsHint, type SmsParsed } from '../lib/smsParser.ts';
 import { accountBalance } from './balances.ts';
@@ -165,7 +166,7 @@ async function otherHalf(db: Db, sms: SmsRow, accountId: number): Promise<Transa
 }
 
 /** Spec §3.9 step 4: a hand-entered entry of the same shape, account, day and amount, not yet linked. */
-async function manualMatch(db: Db, sms: SmsRow, accountId: number): Promise<Transaction | null> {
+async function manualMatch(db: Db, sms: SmsRow, accountId: number): Promise<(Transaction & { category_name: string | null }) | null> {
   if (sms.amount == null || sms.occurred_at == null) return null;
   const d = new Date(sms.occurred_at);
   const from = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -173,8 +174,8 @@ async function manualMatch(db: Db, sms: SmsRow, accountId: number): Promise<Tran
     sms.direction === 'out'
       ? `((t.kind = 'expense' AND t.account_id = ?) OR (t.kind = 'transfer' AND t.account_id = ?))`
       : `((t.kind = 'income' AND t.account_id = ?) OR (t.kind = 'transfer' AND t.to_account_id = ?))`;
-  return db.first<Transaction>(
-    `SELECT t.* FROM transactions t
+  return db.first<Transaction & { category_name: string | null }>(
+    `SELECT t.*, c.name AS category_name FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
      WHERE t.source = 'manual' AND t.parent_id IS NULL AND ${shape} AND t.amount = ?
        AND t.occurred_at >= ? AND t.occurred_at < ?
        AND NOT EXISTS (SELECT 1 FROM sms_messages s WHERE s.transaction_id = t.id)
@@ -298,12 +299,15 @@ export async function loadInbox(db: Db): Promise<{ items: InboxItem[]; unreadabl
       candidates: routed.kind === 'ask' ? routed.candidates : account ? [account] : [],
       fee,
       elevy,
-      match: match ? { id: match.id, label: match.note || match.payee || 'an entry' } : null,
+      match: match
+        ? { id: match.id, label: match.note || match.payee || `${match.category_name ?? (match.kind === 'transfer' ? 'Transfer' : 'Entry')} · ${formatCedis(match.amount)}` }
+        : null,
       selfTransfer: selfOther != null,
       suggestion,
     });
   }
-  return { items, unreadable, noAccount };
+  const autoAdded = await autoAddFromInbox(db, items);
+  return { items: items.filter((i) => !autoAdded.has(i.sms.id)), unreadable, noAccount };
 }
 
 /** How many messages are waiting for the user (the Home/Activity card). */
@@ -391,4 +395,92 @@ export async function ignoreSms(db: Db, smsId: number): Promise<void> {
   await db.transaction((tx) =>
     tx.run("UPDATE sms_messages SET review_status = 'ignored' WHERE id = ? AND review_status IN ('pending', 'no_account')", [smsId]),
   );
+}
+
+// ---------- balance check (spec §3.10) ----------
+
+export type BalanceCheck = { accountId: number; smsBalance: number; appBalance: number; diff: number; at: number; smsId: number };
+
+/**
+ * The newest added/matched message for this account that states a balance (and is dated on or
+ * after the account's start), compared with the app's balance at that moment. Null if there's
+ * nothing to compare. `diff` > 0: the SMS says there's more than the app thinks.
+ */
+export async function balanceCheck(db: Db, accountId: number): Promise<BalanceCheck | null> {
+  const account = await db.first<Account>('SELECT * FROM accounts WHERE id = ?', [accountId]);
+  if (!account) return null;
+  const row = await db.first<{ id: number; balance_after: number; at: number }>(
+    `SELECT s.id, s.balance_after, COALESCE(s.occurred_at, s.received_at) AS at
+     FROM sms_messages s JOIN transactions t ON t.id = s.transaction_id
+     WHERE s.review_status IN ('added', 'matched') AND s.balance_after IS NOT NULL
+       AND COALESCE(s.occurred_at, s.received_at) >= ?
+       AND ((s.direction = 'out' AND t.account_id = ?)
+         OR (s.direction = 'in' AND ((t.kind = 'income' AND t.account_id = ?) OR (t.kind = 'transfer' AND t.to_account_id = ?))))
+     ORDER BY at DESC, s.id DESC LIMIT 1`,
+    [account.opening_at, accountId, accountId, accountId],
+  );
+  if (!row) return null;
+  const appBalance = await accountBalance(db, accountId, row.at);
+  return { accountId, smsBalance: row.balance_after, appBalance, diff: row.balance_after - appBalance, at: row.at, smsId: row.id };
+}
+
+/** Balance checks for every active account that has one and differs (for Home and Settings). */
+export async function balanceDifferences(db: Db): Promise<Map<number, BalanceCheck>> {
+  const accounts = await db.all<{ id: number }>('SELECT id FROM accounts WHERE archived_at IS NULL');
+  const out = new Map<number, BalanceCheck>();
+  for (const a of accounts) {
+    const check = await balanceCheck(db, a.id);
+    if (check && check.diff !== 0) out.set(a.id, check);
+  }
+  return out;
+}
+
+/**
+ * "Fix it": an adjustment at the message's time (or the account's start, if later) so the app's
+ * balance matches what the SMS says (spec §3.10). Hidden adjustment categories: never in totals.
+ */
+export async function fixBalanceFromSms(db: Db, accountId: number): Promise<void> {
+  await db.transaction(async (tx) => {
+    const check = await balanceCheck(tx, accountId);
+    if (!check || check.diff === 0) return;
+    const account = (await tx.first<Account>('SELECT * FROM accounts WHERE id = ?', [accountId]))!;
+    const key = check.diff > 0 ? 'adjustment_in' : 'adjustment_out';
+    const cat = await tx.first<{ id: number }>('SELECT id FROM categories WHERE system_key = ?', [key]);
+    if (!cat) throw new Error('Adjustment category missing');
+    await createTransaction(
+      tx,
+      {
+        kind: check.diff > 0 ? 'income' : 'expense',
+        amount: Math.abs(check.diff),
+        accountId,
+        categoryId: cat.id,
+        occurredAt: Math.max(check.at, account.opening_at),
+        note: 'Balance fixed to match SMS',
+      },
+      Date.now(),
+      { allowHidden: true },
+    );
+  });
+}
+
+// ---------- auto-add (spec §3.9 step 8) ----------
+
+/**
+ * If "Add payments automatically" is on: add the messages that need no decision. Only ones that
+ * arrived after SMS reading was switched on, with a known account and category, that aren't a
+ * transfer to yourself or a match for something added by hand, and whose fee is known.
+ */
+export async function autoAddFromInbox(db: Db, items: InboxItem[]): Promise<Set<number>> {
+  const added = new Set<number>();
+  if ((await getSetting(db, 'sms_auto_add')) !== '1') return added;
+  const since = Number(await getSetting(db, 'sms_enabled_at'));
+  if (!Number.isFinite(since) || since <= 0) return added;
+  for (const i of items) {
+    if (i.sms.received_at < since || i.accountId == null || i.match || i.selfTransfer) continue;
+    if (i.suggestion.kind === 'transfer' || i.suggestion.categoryId == null) continue;
+    if (!i.parsed.feeStated && i.fee === (i.sms.fee ?? 0)) continue; // hidden fee couldn't be worked out
+    await addFromSms(db, i.sms.id, { accountId: i.accountId, kind: i.suggestion.kind, categoryId: i.suggestion.categoryId, fee: i.fee, elevy: i.elevy });
+    added.add(i.sms.id);
+  }
+  return added;
 }

@@ -16,6 +16,7 @@ import { useDb } from '@/db/DbProvider';
 import { getMonthStartDay } from '@/db/settings';
 import { listTransactions, type ListedTransaction } from '@/db/transactions';
 import type { TxKind } from '@/db/types';
+import { InboxBanner } from '@/features/sms/InboxBanner';
 import { usePendingDelete } from '@/features/transactions/usePendingDelete';
 import { formatCedis } from '@/lib/money';
 import { periodFor, periodName, previousPeriod, type Period } from '@/lib/period';
@@ -168,6 +169,7 @@ export default function ActivityScreen() {
           onPress={() => setMonthSheet(true)}
         />
       </ScrollView>
+      <InboxBanner />
     </View>
   );
 

@@ -11,7 +11,7 @@ import { ListRow } from '@/components/ListRow';
 import { Pebble } from '@/components/Pebble';
 import { listAccounts } from '@/db/accounts';
 import { useDb } from '@/db/DbProvider';
-import { getSetting } from '@/db/settings';
+import { getSetting, setSetting } from '@/db/settings';
 import { smsStats, type SmsStats } from '@/db/sms';
 import type { Account } from '@/db/types';
 import { devLookBack, disableSms, enableSms, requestSmsPermission, smsAvailable, smsPermissionGranted, syncSms } from '@/features/sms/sync';
@@ -22,6 +22,7 @@ import { colors, palette, radius, space } from '@/theme/tokens';
 import { SmsReader, type NativeSim } from '../../../modules/sms-reader';
 
 type State = {
+  autoAdd: boolean;
   enabled: boolean;
   granted: boolean;
   lastScan: number | null;
@@ -40,7 +41,8 @@ export default function SmsSettingsScreen() {
   const [senders, setSenders] = useState<{ address: string; count: number }[] | null>(null);
 
   const load = useCallback(async () => {
-    const [enabled, granted, lastScan, stats, sims, accounts] = await Promise.all([
+    const [autoAdd, enabled, granted, lastScan, stats, sims, accounts] = await Promise.all([
+      getSetting(db, 'sms_auto_add'),
       getSetting(db, 'sms_enabled'),
       smsPermissionGranted(),
       getSetting(db, 'sms_last_scan_at'),
@@ -55,6 +57,7 @@ export default function SmsSettingsScreen() {
       });
     }
     setState({
+      autoAdd: autoAdd === '1',
       enabled: enabled === '1',
       granted,
       lastScan: lastScan ? Number(lastScan) : null,
@@ -167,6 +170,24 @@ export default function SmsSettingsScreen() {
 
         {state && on ? (
           <>
+            <Card>
+              <View style={styles.switchRow}>
+                <View style={styles.flex}>
+                  <AppText variant="bodyStrong">Add payments automatically</AppText>
+                  <AppText variant="caption">
+                    New payments whose wallet and category are clear are added for you. Transfers between your own accounts,
+                    possible repeats of something you added, and anything unclear still wait in Review.
+                  </AppText>
+                </View>
+                <Switch
+                  value={state.autoAdd}
+                  onValueChange={(v) => void setSetting(db, 'sms_auto_add', v ? '1' : '0').then(load)}
+                  accessibilityLabel="Add payments automatically"
+                  trackColor={{ true: palette.mint.solid, false: colors.trackOff }}
+                  thumbColor={colors.card}
+                />
+              </View>
+            </Card>
             <AppText variant="heading" accessibilityRole="header" style={styles.section}>
               Your SIMs
             </AppText>
