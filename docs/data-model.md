@@ -280,6 +280,9 @@ The mascot-moods mockup text will be updated to match this.
 
 ### 3.9 SMS → transaction
 1. **Arrives** (live) or is **found** by the catch-up scan. Messages from non-allow-listed senders are skipped.
+   - **Catch-up scan** runs on app start, on returning to the app, and when the receiver reports a new message. It reads the inbox from `sms_last_scan_at` (minus 10 minutes of overlap; repeats are dropped by fingerprint). The **first** scan starts at the earliest account's `opening_at`: older payments are already in the opening balances.
+   - The live receiver keeps only allow-listed senders and queues them natively, so a message that arrives while the app is closed is picked up on next start.
+   - Phase 7 stores raw messages (`parser_version` 0, `unrecognised`); the Phase 8 parser fills in the rest.
 2. **Parsed first, then inserted** with `INSERT OR IGNORE`, so a repeat (same fingerprint, or same provider transaction ID) is dropped by the database.
    - **Re-parsing** an `unrecognised` message with a newer parser: if the transaction ID it finds already belongs to another message, the row is set to `duplicate` and its ID left empty.
    - **Which account** (schema v2), among the provider's active accounts:
