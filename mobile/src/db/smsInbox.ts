@@ -402,6 +402,7 @@ async function runInbox(db: Db): Promise<InboxResult> {
     const r = await evaluate(db, ctx, sms, parsed, accountId, candidates);
     if (r.kind === 'item') items.push(r.item);
   }
+  await followSmsBalances(db);
   return { items, unreadable, noAccount };
 }
 
@@ -452,6 +453,7 @@ async function linkSmsToTransaction(db: Db, smsId: number, transactionId: number
 export async function sameAsExisting(db: Db, smsId: number, transactionId: number, direction: 'in' | 'out', fee: number, elevy: number) {
   const ok = await linkSmsToTransaction(db, smsId, transactionId, direction === 'out' ? fee : 0, direction === 'out' ? elevy : 0);
   if (!ok) throw new Error('This message was already handled.');
+  await followSmsBalances(db);
 }
 
 export type AddChoice = {
@@ -466,6 +468,12 @@ export type AddChoice = {
 
 /** "Add it": create the entry from the message (spec §3.9 step 7). Remembers self-transfers (§2.6b). */
 export async function addFromSms(db: Db, smsId: number, choice: AddChoice): Promise<number> {
+  const id = await addFromSmsOnly(db, smsId, choice);
+  await followSmsBalances(db);
+  return id;
+}
+
+async function addFromSmsOnly(db: Db, smsId: number, choice: AddChoice): Promise<number> {
   return db.transaction(async (tx) => {
     const sms = await tx.first<SmsRow>('SELECT * FROM sms_messages WHERE id = ?', [smsId]);
     if (!sms || sms.amount == null || sms.direction == null) throw new Error('This message can’t be added.');
@@ -564,10 +572,10 @@ export async function balanceDifferences(db: Db): Promise<Map<number, BalanceChe
  * "Fix it": an adjustment at the message's time (or the account's start, if later) so the app's
  * balance matches what the SMS says (spec §3.10). Hidden adjustment categories: never in totals.
  */
-export async function fixBalanceFromSms(db: Db, accountId: number): Promise<void> {
-  await db.transaction(async (tx) => {
+export async function fixBalanceFromSms(db: Db, accountId: number): Promise<number> {
+  return db.transaction(async (tx) => {
     const check = await balanceCheck(tx, accountId);
-    if (!check || check.diff === 0) return;
+    if (!check || check.diff === 0) return 0;
     const account = (await tx.first<Account>('SELECT * FROM accounts WHERE id = ?', [accountId]))!;
     const key = check.diff > 0 ? 'adjustment_in' : 'adjustment_out';
     const cat = await tx.first<{ id: number }>('SELECT id FROM categories WHERE system_key = ?', [key]);
@@ -580,12 +588,30 @@ export async function fixBalanceFromSms(db: Db, accountId: number): Promise<void
         accountId,
         categoryId: cat.id,
         occurredAt: Math.max(check.at, account.opening_at),
-        note: 'Balance fixed to match SMS',
+        note: `Balance updated to match your ${account.provider === 'telecel' ? 'Telecel Cash' : account.provider === 'mtn' ? 'MTN MoMo' : 'wallet'} SMS`,
       },
       Date.now(),
       { allowHidden: true },
     );
+    return check.diff;
   });
+}
+
+/**
+ * The owner's choice (2026-12-05): wallet balances follow the balance stated in SMS
+ * automatically. For every wallet whose newest added/matched message disagrees with the app,
+ * add the correcting adjustment (never counted as spending). Skips a wallet while an earlier
+ * message for it waits in Review (balanceCheck returns null), so nothing is counted twice.
+ * Returns the corrections made, by account.
+ */
+export async function followSmsBalances(db: Db): Promise<Map<number, number>> {
+  const wallets = await db.all<{ id: number }>("SELECT id FROM accounts WHERE archived_at IS NULL AND kind = 'momo'");
+  const fixed = new Map<number, number>();
+  for (const w of wallets) {
+    const diff = await fixBalanceFromSms(db, w.id);
+    if (diff) fixed.set(w.id, diff);
+  }
+  return fixed;
 }
 
 
