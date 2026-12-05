@@ -327,6 +327,7 @@ The mascot-moods mockup text will be updated to match this.
 - Only for the **newest `added` or `matched`** message per account that has `balance_after` and `occurred_at >= opening_at`. Messages still in Review aren't in the balance yet, so they're never compared.
 - Compared with the computed balance (§3.2) up to that message's time.
 - **Not compared while an earlier message waits:** if any message for that wallet's network dated at or before the checked one is still in Review (or waiting for a wallet), there's no check and no Fix, because adding it later would make the fix count it twice.
+- **Owner's choice (2026-12-05): balances follow the SMS automatically.** Whenever a message is added, linked ("Same one" or automatically), or the inbox runs, any wallet whose check differs gets the correcting adjustment at once (noted "Balance updated to match your MTN MoMo SMS"), never counted as spending. The "Balance differs … Fix it" card remains only as a fallback.
 - If they differ, the account shows "Balance differs by GH₵x". **Fix it** adds an adjustment row at `max(message time, opening_at)`, so it always lands where the balance counts it. A newer message replaces the check.
 
 ### 3.11 Deleting things

@@ -149,7 +149,7 @@ describe('Review actions', () => {
 });
 
 describe('balance check and auto-add', () => {
-  test('SMS balance vs app balance; Fix it adds a hidden adjustment that isn’t spending', async () => {
+  test('the balance follows the SMS automatically, as a hidden adjustment that isn’t spending', async () => {
     // The app thinks MTN MoMo has 100; the message says 79.50 after a 20 + 0.50 payment → agrees.
     await save('MobileMoney', mtnPaid(20, 79.5, '40000000001'), at(2026, 12, 2, 10), 0);
     let [item] = (await loadInbox(db)).items;
@@ -161,11 +161,14 @@ describe('balance check and auto-add', () => {
     await save('MobileMoney', mtnPaid(5, 64, '40000000002'), at(2026, 12, 3, 10), 0);
     [item] = (await loadInbox(db)).items;
     await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: item.fee, elevy: 0 });
-    const check = await balanceCheck(db, mtn);
-    assert.deepEqual([check?.smsBalance, check?.appBalance, check?.diff], [c(64), c(74), -c(10)]);
-    await fixBalanceFromSms(db, mtn);
+    // The balance follows the SMS by itself (owner's choice): no Fix it needed.
     assert.equal((await balanceCheck(db, mtn))?.diff, 0);
     assert.equal(await accountBalance(db, mtn), c(64));
+    const adj = await db.first<{ amount: number; note: string }>(
+      "SELECT t.amount, t.note FROM transactions t JOIN categories c ON c.id = t.category_id WHERE c.system_key = 'adjustment_out'",
+    );
+    assert.deepEqual({ ...adj }, { amount: c(10), note: 'Balance updated to match your MTN MoMo SMS' });
+    assert.equal(await fixBalanceFromSms(db, mtn), 0); // nothing left to fix
     const { periodTotals } = await import('../../src/db/totals.ts');
     const { spent } = await periodTotals(db, at(2026, 12, 1, 0), at(2027, 1, 1, 0));
     assert.equal(spent, c(20 + 0.5 + 5 + 0.5)); // the fix isn't counted as spending
@@ -276,7 +279,9 @@ describe('QA second pass', () => {
     await save('MobileMoney', mtnPaid(20, 60, '60000000011'), at(2026, 12, 2, 10), 0);
     const item = (await loadInbox(db)).items[0];
     await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: item.fee, elevy: 0 });
-    assert.equal((await balanceCheck(db, mtn))?.diff, c(60) - c(79.5));
+    // Not blocked by the untracked line: the balance followed the SMS.
+    assert.equal((await balanceCheck(db, mtn))?.diff, 0);
+    assert.equal(await accountBalance(db, mtn), c(60));
   });
 
   test('an inbox run started before a change never answers a caller after it', async () => {
