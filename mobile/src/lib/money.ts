@@ -41,6 +41,11 @@ export function formatCedis(pesewas: number, { symbol = true, signed = false }: 
   return `${sign}${symbol ? 'GH₵' : ''}${whole}.${fraction}`;
 }
 
+/** Like formatCedis, but drops a ".00": 90000 → "GH₵900", 61200 → "GH₵612". For plans and limits. */
+export function formatCedisShort(pesewas: number, options: FormatOptions = {}) {
+  return formatCedis(pesewas, options).replace(/\.00$/, '');
+}
+
 /** Whole cedis, rounded down: 4720 → "GH₵47". For "about GH₵47 a day" figures (spec §3.13). */
 export function formatWholeCedis(pesewas: number, { symbol = true } = {}) {
   const cedis = Math.floor(Math.abs(pesewas) / PESEWAS_PER_CEDI);

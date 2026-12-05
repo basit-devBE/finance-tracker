@@ -1,10 +1,11 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
+import { CategoryTile } from '@/components/CategoryTile';
 import type { ListedTransaction } from '@/db/transactions';
 import { formatCedis } from '@/lib/money';
 import { txMeta, txTitle } from '@/lib/txDisplay';
-import { colors, palette, radius, space, type PaletteName } from '@/theme/tokens';
+import { colors, space } from '@/theme/tokens';
 
 /** One transaction in a list (mockup .txn): category tile, title, meta, amount. */
 export function TxRow({
@@ -18,7 +19,6 @@ export function TxRow({
 }) {
   const title = txTitle(t, accounts);
   const meta = txMeta(t, accounts);
-  const tint = t.kind === 'transfer' ? colors.canvas : (palette[t.category_color as PaletteName]?.tint ?? colors.canvas);
   const emoji = t.kind === 'transfer' ? '⇄' : (t.category_emoji ?? '•');
   const amount =
     t.kind === 'income'
@@ -35,9 +35,7 @@ export function TxRow({
       accessibilityLabel={`${title}, ${meta}, ${formatCedis(t.amount)} ${spoken}${fee ? `, plus ${formatCedis(t.fee_total)} fee` : ''}`}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-      <View style={[styles.tile, { backgroundColor: tint }]}>
-        <AppText style={styles.emoji}>{emoji}</AppText>
-      </View>
+      <CategoryTile emoji={emoji} color={t.kind === 'transfer' ? null : t.category_color} />
       <View style={styles.text}>
         <AppText variant="bodyStrong" numberOfLines={1}>
           {title}
@@ -61,8 +59,6 @@ export function TxRow({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 64, paddingHorizontal: space[4], paddingVertical: space[3] },
   pressed: { backgroundColor: colors.canvas },
-  tile: { width: 40, height: 40, borderRadius: radius.sm + 2, alignItems: 'center', justifyContent: 'center' },
-  emoji: { fontSize: 18, lineHeight: 24 },
   text: { flex: 1, gap: 2 },
   right: { alignItems: 'flex-end', gap: 2 },
 });
