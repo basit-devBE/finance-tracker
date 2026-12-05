@@ -55,6 +55,7 @@ export default function AccountScreen() {
   const [balanceText, setBalanceText] = useState('');
   const [phoneText, setPhoneText] = useState('');
   const [holderName, setHolderName] = useState('');
+  const [simSlot, setSimSlot] = useState<0 | 1 | null>(null);
   const [openingAt, setOpeningAt] = useState<number | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -74,6 +75,7 @@ export default function AccountScreen() {
         setBalanceText(toText(a.opening_balance));
         setPhoneText(a.phone_number ?? '');
         setHolderName(a.holder_name ?? '');
+        setSimSlot(a.sim_slot);
         setOpeningAt(a.opening_at);
         setCurrent(bal);
         setLoaded(true);
@@ -102,6 +104,7 @@ export default function AccountScreen() {
         openingBalance: opening!,
         phoneNumber: kind === 'momo' ? phoneText : null,
         holderName: kind === 'momo' || kind === 'bank' ? holderName : null,
+        simSlot: kind === 'momo' ? simSlot : null,
         initial: initialOf(name),
       };
       if (isNew) await createAccount(db, fields);
@@ -109,7 +112,8 @@ export default function AccountScreen() {
       router.back();
     } catch (e) {
       if (e instanceof DataError && e.field) {
-        const key = e.field === 'openingBalance' ? 'balance' : e.field === 'phoneNumber' ? 'phone' : e.field;
+        const key =
+          e.field === 'openingBalance' ? 'balance' : e.field === 'phoneNumber' ? 'phone' : e.field === 'simSlot' ? 'sim' : e.field;
         setErrors({ [key]: e.message });
       } else {
         console.error('Account failed to save', e);
@@ -213,6 +217,24 @@ export default function AccountScreen() {
             error={errors.balance}
             hint={isNew ? undefined : `What it held when you added it${addedOn ? ` (${addedOn})` : ''}. Later entries move it from there.`}
           />
+
+          {kind === 'momo' ? (
+            <View style={styles.section}>
+              <AppText variant="caption" style={styles.sectionLabel}>
+                Which SIM is this wallet on?
+              </AppText>
+              <View style={styles.chips}>
+                {([0, 1] as const).map((slot) => (
+                  <Chip key={slot} label={`SIM ${slot + 1}`} selected={simSlot === slot} onPress={() => setSimSlot(slot)} />
+                ))}
+                <Chip label="Not sure" selected={simSlot === null} onPress={() => setSimSlot(null)} />
+              </View>
+              <AppText variant="caption" color={errors.sim ? colors.dangerText : colors.muted} style={styles.sectionLabel}>
+                {errors.sim ??
+                  'Messages from two wallets on the same network look alike. The SIM they arrive on tells them apart. Check Settings → Network & internet → SIMs.'}
+              </AppText>
+            </View>
+          ) : null}
 
           {kind === 'momo' ? (
             <TextField

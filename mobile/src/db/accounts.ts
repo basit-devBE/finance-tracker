@@ -15,6 +15,8 @@ export type NewAccount = {
   openingBalance: number;
   /** When the opening balance was true. Defaults to now. */
   openingAt?: number;
+  /** Mobile money only: which SIM its messages arrive on (0 = SIM 1, 1 = SIM 2). Spec §2.1. */
+  simSlot?: 0 | 1 | null;
 };
 
 const KINDS: AccountKind[] = ['momo', 'bank', 'cash', 'other'];
@@ -34,20 +36,54 @@ function validate(a: { name: string; kind: AccountKind; openingBalance: number }
   }
 }
 
-function isProviderTaken(e: unknown) {
-  return e instanceof Error && /UNIQUE constraint failed: accounts\.provider/.test(e.message);
+function isSimTaken(e: unknown) {
+  return e instanceof Error && /UNIQUE constraint failed: accounts\.sim_slot/.test(e.message);
+}
+
+const simTaken = () =>
+  new DataError('sim_taken', 'Another wallet already uses that SIM. Each SIM carries one wallet.', 'simSlot');
+
+/** Spec §2.1: active account names are unique (ignoring case), so two MTN wallets stay distinct. */
+async function assertUniqueName(tx: Db, name: string, exceptId?: number) {
+  const clash = await tx.first<{ id: number }>(
+    'SELECT id FROM accounts WHERE archived_at IS NULL AND lower(name) = lower(?) AND id IS NOT ?',
+    [name.trim(), exceptId ?? null],
+  );
+  if (clash) throw new DataError('duplicate_name', 'You already have an account with that name. Try "MTN MoMo 2".', 'name');
+}
+
+/**
+ * Checked up front: SQLite's error text for the unique index differs between platforms
+ * (web reports only "Error finalizing statement"), so it can't be relied on.
+ */
+async function assertSimFree(tx: Db, slot: 0 | 1 | null, exceptId?: number) {
+  if (slot == null) return;
+  const clash = await tx.first<{ id: number }>(
+    'SELECT id FROM accounts WHERE archived_at IS NULL AND sim_slot = ? AND id IS NOT ?',
+    [slot, exceptId ?? null],
+  );
+  if (clash) throw simTaken();
+}
+
+function cleanSim(kind: AccountKind, slot: 0 | 1 | null | undefined): 0 | 1 | null {
+  if (kind !== 'momo' || slot == null) return null; // only wallets live on a SIM
+  if (slot !== 0 && slot !== 1) throw new DataError('invalid_sim', 'Pick SIM 1 or SIM 2.', 'simSlot');
+  return slot;
 }
 
 export async function createAccount(db: Db, input: NewAccount, now: number = Date.now()): Promise<Account> {
   validate(input);
   const phone = cleanPhone(input.phoneNumber);
+  const sim = cleanSim(input.kind, input.simSlot);
   return db.transaction(async (tx) => {
+    await assertUniqueName(tx, input.name);
+    await assertSimFree(tx, sim);
     const next = await tx.first<{ n: number }>('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM accounts');
     try {
       const { lastInsertRowId } = await tx.run(
         `INSERT INTO accounts (name, kind, provider, phone_number, holder_name, initial, color,
-           opening_balance, opening_at, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           opening_balance, opening_at, sort_order, created_at, updated_at, sim_slot)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.name.trim(),
           input.kind,
@@ -61,13 +97,12 @@ export async function createAccount(db: Db, input: NewAccount, now: number = Dat
           next?.n ?? 0,
           now,
           now,
+          sim,
         ],
       );
       return (await tx.first<Account>('SELECT * FROM accounts WHERE id = ?', [lastInsertRowId]))!;
     } catch (e) {
-      if (isProviderTaken(e)) {
-        throw new DataError('provider_taken', 'You already have an account for this provider.', 'provider');
-      }
+      if (isSimTaken(e)) throw simTaken();
       throw e;
     }
   });
@@ -95,11 +130,14 @@ export async function updateAccount(db: Db, id: number, patch: AccountPatch, now
       openingBalance: patch.openingBalance ?? current.opening_balance,
     };
     validate(merged);
+    if (patch.name !== undefined) await assertUniqueName(tx, patch.name, id);
     const phone = 'phoneNumber' in patch ? cleanPhone(patch.phoneNumber) : current.phone_number;
+    const sim = cleanSim(merged.kind, 'simSlot' in patch ? patch.simSlot : current.sim_slot);
+    await assertSimFree(tx, sim, id);
     try {
       await tx.run(
         `UPDATE accounts SET name = ?, kind = ?, provider = ?, phone_number = ?, holder_name = ?,
-           initial = ?, color = ?, opening_balance = ?, opening_at = ?, updated_at = ?
+           initial = ?, color = ?, opening_balance = ?, opening_at = ?, updated_at = ?, sim_slot = ?
          WHERE id = ?`,
         [
           merged.name.trim(),
@@ -112,13 +150,12 @@ export async function updateAccount(db: Db, id: number, patch: AccountPatch, now
           merged.openingBalance,
           patch.openingAt ?? current.opening_at,
           now,
+          sim,
           id,
         ],
       );
     } catch (e) {
-      if (isProviderTaken(e)) {
-        throw new DataError('provider_taken', 'You already have an account for this provider.', 'provider');
-      }
+      if (isSimTaken(e)) throw simTaken();
       throw e;
     }
     return (await tx.first<Account>('SELECT * FROM accounts WHERE id = ?', [id]))!;

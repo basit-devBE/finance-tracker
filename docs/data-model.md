@@ -32,6 +32,7 @@ The screen designs this matches are in `.chat/canvases/finance-tracker/screens/`
 | name | TEXT | "MTN MoMo" |
 | kind | TEXT | `momo` · `bank` · `cash` · `other` |
 | provider | TEXT? | `mtn` · `telecel` · `at` · `gcb` · null. Matches SMS to the account. |
+| sim_slot | INTEGER? | Mobile money only: which SIM in this phone the wallet's messages arrive on (0 = SIM 1, 1 = SIM 2). *Added in schema v2.* |
 | phone_number | TEXT? | The user's own number on this wallet, normalised to `0XXXXXXXXX`. Used to recognise **transfers to yourself** in SMS. |
 | holder_name | TEXT? | The name this wallet or bank account is registered under (MTN and Telecel may spell it differently). Falls back to `settings.owner_name`. |
 | initial, color | TEXT | Tile letter and palette token (`honey` · `coral` · `sky` · `lime` · `violet` · `mint`). |
@@ -41,7 +42,9 @@ The screen designs this matches are in `.chat/canvases/finance-tracker/screens/`
 | archived_at | INTEGER? | Archived accounts are hidden from pickers but keep their history. |
 | created_at, updated_at | INTEGER | |
 
-- At most **one active account per provider** (partial unique index).
+- **Several accounts per provider are allowed** (e.g. two MTN numbers). Schema v1 allowed only one; v2 drops that rule.
+- At most **one active account per SIM slot** (partial unique index): a SIM carries one wallet.
+- Active account **names are unique** (ignoring case), so two MTN wallets can be told apart everywhere.
 
 ### 2.2 `categories`
 | Column | Type | Notes |
@@ -279,6 +282,7 @@ The mascot-moods mockup text will be updated to match this.
 1. **Arrives** (live) or is **found** by the catch-up scan. Messages from non-allow-listed senders are skipped.
 2. **Parsed first, then inserted** with `INSERT OR IGNORE`, so a repeat (same fingerprint, or same provider transaction ID) is dropped by the database.
    - **Re-parsing** an `unrecognised` message with a newer parser: if the transaction ID it finds already belongs to another message, the row is set to `duplicate` and its ID left empty.
+   - **Which account** (schema v2): among the provider's active accounts, pick (1) the one whose `sim_slot` equals the message's `sim_slot`; else (2) if there's only one, that one; else (3) the one whose expected balance fits the balance stated in the message (balance before ± amount, §3.10); else (4) leave it for Review, which asks "Which MTN account was this?".
    - If the provider has **no active account**, the message is set to `no_account`. It isn't counted in Review's badge, and is listed under "Add an MTN MoMo account to track these". **When that account is added**, those messages go back through steps 3–5.
 3. **Self-transfer detection.** It's a transfer to or from yourself if any of these hold:
    - `counterparty_number` equals one of your accounts' `phone_number`;
@@ -335,7 +339,7 @@ The mascot-moods mockup text will be updated to match this.
 
 ---
 
-## 4. SQL (schema v1)
+## 4. SQL (schema v1, then v2)
 
 Connection setup (every open, outside migrations):
 ```sql
@@ -528,6 +532,15 @@ CREATE TABLE settings (
 );
 
 PRAGMA user_version = 1;
+```
+
+Migration 2 (several wallets per provider, told apart by SIM):
+```sql
+DROP INDEX accounts_active_provider;
+ALTER TABLE accounts ADD COLUMN sim_slot INTEGER CHECK (sim_slot IN (0, 1));
+CREATE UNIQUE INDEX accounts_active_sim ON accounts(sim_slot)
+  WHERE sim_slot IS NOT NULL AND archived_at IS NULL;
+PRAGMA user_version = 2;
 ```
 
 `transactions` is created before `sms_messages`. Forward references would work in SQLite anyway, but this order reads naturally.
