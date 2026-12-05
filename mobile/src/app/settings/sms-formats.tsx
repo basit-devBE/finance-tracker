@@ -7,14 +7,14 @@ import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { smsAvailable, smsPermissionGranted } from '@/features/sms/sync';
 import { ALL_SENDERS, providerForSender } from '@/lib/smsSenders';
-import { parseSms } from '@/lib/smsParser';
+import { balanceChain, parseSms, type SmsParsed } from '@/lib/smsParser';
 import { groupTemplates, type TemplateGroup } from '@/lib/smsTemplate';
 import { colors, radius, space } from '@/theme/tokens';
 
 import { SmsReader } from '../../../modules/sms-reader';
 
 type Survey = { provider: string; total: number; groups: TemplateGroup[] }[];
-type Coverage = { provider: string; total: number; parsed: number; notMoney: number; unrecognised: TemplateGroup[] }[];
+type Coverage = { provider: string; total: number; parsed: number; notMoney: number; unrecognised: TemplateGroup[]; chain: string; off: TemplateGroup[] }[];
 
 /**
  * DEVELOPMENT ONLY (Phase 8a): the formats of the owner's MoMo messages, anonymised on the phone
@@ -69,23 +69,46 @@ export default function SmsFormatsScreen() {
       const all = await SmsReader.readInbox(0, 10_000);
       const result: Coverage = [];
       for (const provider of ['mtn', 'telecel'] as const) {
-        const bodies = all.filter((m) => providerForSender(m.address) === provider).map((m) => m.body);
+        const msgs = all.filter((m) => providerForSender(m.address) === provider);
         let parsed = 0;
         let notMoney = 0;
         const unknown: string[] = [];
-        for (const b of bodies) {
-          const r = parseSms(provider, b);
-          if (r.status === 'parsed') parsed++;
-          else if (r.status === 'not_money') notMoney++;
-          else unknown.push(b);
-        }
         const name = provider === 'mtn' ? 'MTN MoMo' : 'Telecel Cash';
-        result.push({ provider: name, total: bodies.length, parsed, notMoney, unrecognised: groupTemplates(unknown) });
+        // Chain per SIM: two wallets on one network keep separate balances.
+        const bySim = new Map<string, { parsed: SmsParsed; at: number; body: string }[]>();
+        for (const m of msgs) {
+          const r = parseSms(provider, m.body);
+          if (r.status === 'parsed') {
+            parsed++;
+            const k = String(m.simSlot ?? '?');
+            bySim.set(k, [...(bySim.get(k) ?? []), { parsed: r, at: m.date, body: m.body }]);
+          } else if (r.status === 'not_money') notMoney++;
+          else unknown.push(m.body);
+        }
+        let checked = 0;
+        let agree = 0;
+        const offBodies: string[] = [];
+        for (const items of bySim.values()) {
+          const c = balanceChain(items);
+          checked += c.checked;
+          agree += c.agree;
+          c.mismatches.forEach((i) => offBodies.push(items[i].body));
+        }
+        result.push({
+          provider: name,
+          total: msgs.length,
+          parsed,
+          notMoney,
+          unrecognised: groupTemplates(unknown),
+          chain: `balance chain: ${agree} of ${checked} agree`,
+          off: groupTemplates(offBodies),
+        });
       }
       setCoverage(result);
       for (const p of result) {
-        console.log(`[sms-parse] ${p.provider}: ${p.total} messages · ${p.parsed} read · ${p.notMoney} not money · ${p.total - p.parsed - p.notMoney} not understood`);
+        console.log(`[sms-parse] ${p.provider}: ${p.total} messages · ${p.parsed} read · ${p.notMoney} not money · ${p.total - p.parsed - p.notMoney} not understood · ${p.chain}`);
         p.unrecognised.forEach((g, i) => console.log(`[sms-parse] ${p.provider} unknown #${i + 1} ×${g.count}: ${g.template}`));
+        p.off.forEach((g, i) => console.log(`[sms-parse] ${p.provider} chain-off #${i + 1} ×${g.count}: ${g.template}`));
       }
     } catch (e) {
       console.error('Parser check failed', e);
@@ -111,6 +134,7 @@ export default function SmsFormatsScreen() {
             <AppText variant="label">
               {p.total} messages · {p.parsed} read · {p.notMoney} not money · {p.total - p.parsed - p.notMoney} not understood
             </AppText>
+            <AppText variant="label">{p.chain}</AppText>
             {p.unrecognised.map((g, i) => (
               <View key={i} style={styles.row}>
                 <AppText variant="caption">
