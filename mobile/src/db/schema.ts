@@ -197,6 +197,13 @@ CREATE TABLE settings (
   value TEXT NOT NULL
 );
 `,
+  // v2: several wallets per provider (e.g. two MTN numbers), told apart by SIM (spec §2.1, §3.9).
+  `
+DROP INDEX accounts_active_provider;
+ALTER TABLE accounts ADD COLUMN sim_slot INTEGER CHECK (sim_slot IN (0, 1));
+CREATE UNIQUE INDEX accounts_active_sim ON accounts(sim_slot)
+  WHERE sim_slot IS NOT NULL AND archived_at IS NULL;
+`,
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.length;

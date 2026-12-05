@@ -13,6 +13,8 @@ export type Account = {
   provider: Provider | null;
   phone_number: string | null;
   holder_name: string | null;
+  /** Mobile money: SIM its messages arrive on (0 = SIM 1, 1 = SIM 2). Schema v2. */
+  sim_slot: 0 | 1 | null;
   initial: string;
   color: string;
   opening_balance: number;

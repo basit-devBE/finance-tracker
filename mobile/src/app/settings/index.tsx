@@ -53,6 +53,7 @@ export default function SettingsScreen() {
               {i > 0 ? <Divider /> : null}
               <ListRow
                 title={a.name}
+                subtitle={a.sim_slot != null ? `SIM ${a.sim_slot + 1}` : undefined}
                 left={<AccountIcon initial={a.initial} color={a.color} size={32} />}
                 value={formatCedis(balances.get(a.id) ?? 0)}
                 onPress={() => router.push({ pathname: '/account/[id]', params: { id: String(a.id) } })}

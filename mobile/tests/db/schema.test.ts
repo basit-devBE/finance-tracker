@@ -15,6 +15,8 @@ test('schema.ts matches the SQL in docs/data-model.md exactly', () => {
   const blocks = [...doc.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]);
   assert.equal(norm(CONNECTION_PRAGMAS), norm(blocks[0]));
   assert.equal(norm(MIGRATIONS[0]), norm(blocks[1].replace('PRAGMA user_version = 1;', '')));
+  assert.equal(norm(MIGRATIONS[1]), norm(blocks[2].replace('PRAGMA user_version = 2;', '')));
+  assert.equal(MIGRATIONS.length, 2);
 });
 
 test('fresh database migrates to the latest version and seeds categories and settings', async () => {
@@ -80,4 +82,26 @@ test('resetDatabase wipes everything and starts over like a first launch', async
   assert.equal(await getSetting(db, 'onboarding_done'), '0');
   assert.equal((await db.first<{ n: number }>('SELECT COUNT(*) n FROM categories'))?.n, SEED_CATEGORIES.length);
   assert.equal(await schemaVersion(db), LATEST_SCHEMA_VERSION);
+});
+
+test('migration 2 upgrades a v1 database with accounts in place', async () => {
+  const db = nodeDb();
+  await db.exec(CONNECTION_PRAGMAS);
+  await db.transaction(async (tx) => {
+    await tx.exec(MIGRATIONS[0]);
+    await tx.exec('PRAGMA user_version = 1');
+  });
+  await db.run(
+    `INSERT INTO accounts (name, kind, provider, initial, color, opening_balance, opening_at, created_at, updated_at)
+     VALUES ('MTN MoMo', 'momo', 'mtn', 'M', 'honey', 100, 1, 1, 1)`,
+  );
+  await openAndMigrate(db);
+  assert.equal(await schemaVersion(db), 2);
+  const row = await db.first<{ name: string; sim_slot: number | null }>('SELECT name, sim_slot FROM accounts');
+  assert.deepEqual({ ...row }, { name: 'MTN MoMo', sim_slot: null });
+  // The v1 one-per-provider rule is gone.
+  await db.run(
+    `INSERT INTO accounts (name, kind, provider, initial, color, opening_balance, opening_at, created_at, updated_at)
+     VALUES ('MTN MoMo 2', 'momo', 'mtn', 'M', 'honey', 0, 1, 1, 1)`,
+  );
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 
-import { createAccount, removeAccount, updateAccount } from '../../src/db/accounts.ts';
+import { createAccount, getAccount, removeAccount, updateAccount } from '../../src/db/accounts.ts';
 import { accountBalance, allBalances } from '../../src/db/balances.ts';
 import { createCategory, getSystemCategory, listCategories, removeCategory, updateCategory } from '../../src/db/categories.ts';
 import { createQueue, type Db } from '../../src/db/db.ts';
@@ -232,8 +232,25 @@ describe('lists and learning', () => {
     assert.equal(acc?.phone_number, '0240000000');
     await assert.rejects(createAccount(db, { name: 'X', kind: 'momo', openingBalance: 0, phoneNumber: '123' }), (e: unknown) => e instanceof DataError && e.code === 'invalid_phone');
   });
-  test('only one active account per provider', () =>
-    assert.rejects(createAccount(db, { name: 'MTN 2', kind: 'momo', provider: 'mtn', openingBalance: 0 }), (e: unknown) => e instanceof DataError && e.code === 'provider_taken'));
+  test('two wallets on one provider (e.g. two MTN numbers), told apart by SIM and name', async () => {
+    const code = (c: string) => (e: unknown) => e instanceof DataError && e.code === c;
+    await updateAccount(db, mtn, { simSlot: 0 });
+    const mtn2 = await createAccount(db, { name: 'MTN MoMo 2', kind: 'momo', provider: 'mtn', openingBalance: 0, simSlot: 1 });
+    assert.equal(mtn2.sim_slot, 1);
+    // One wallet per SIM; names unique ignoring case; SIM only for mobile money.
+    await assert.rejects(updateAccount(db, telecel, { simSlot: 1 }), code('sim_taken'));
+    await assert.rejects(createAccount(db, { name: 'mtn momo', kind: 'momo', provider: 'mtn', openingBalance: 0 }), code('duplicate_name'));
+    await assert.rejects(updateAccount(db, mtn2.id, { name: 'Telecel Cash' }), code('duplicate_name'));
+    const bank = await createAccount(db, { name: 'Ecobank', kind: 'bank', openingBalance: 0, simSlot: 0 });
+    assert.equal(bank.sim_slot, null);
+    // Switching a wallet to another kind clears its SIM; an archived wallet frees its SIM and name.
+    await updateAccount(db, mtn2.id, { kind: 'other' });
+    assert.equal((await getAccount(db, mtn2.id))?.sim_slot, null);
+    await updateAccount(db, mtn2.id, { kind: 'momo', simSlot: 1 });
+    await createTransaction(db, { kind: 'income', amount: 100, accountId: mtn2.id, categoryId: gift, occurredAt: at(2026, 12, 2) });
+    assert.equal(await removeAccount(db, mtn2.id), 'archived');
+    await createAccount(db, { name: 'MTN MoMo 2', kind: 'momo', provider: 'mtn', openingBalance: 0, simSlot: 1 });
+  });
 });
 
 test('a failed write rolls back everything in it', async () => {
