@@ -32,7 +32,7 @@ export function ListRow({ title, subtitle, left, value, right, onPress, accessib
         ) : null}
       </View>
       {value ? (
-        <AppText variant="label" muted>
+        <AppText variant="label" muted numberOfLines={2} style={styles.value}>
           {value}
         </AppText>
       ) : null}
@@ -55,5 +55,6 @@ export function ListRow({ title, subtitle, left, value, right, onPress, accessib
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 60, paddingHorizontal: space[5], paddingVertical: space[3] },
   text: { flex: 1, gap: 2 },
+  value: { maxWidth: '62%', textAlign: 'right' },
   pressed: { backgroundColor: colors.canvas },
 });

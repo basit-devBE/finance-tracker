@@ -305,3 +305,26 @@ export function listTransactions(
     params,
   );
 }
+
+/**
+ * Accounts to preselect on the Add screen: the ones used by the newest manual entry of this
+ * kind (people tend to pay the same way), else the first account. Archived accounts are skipped.
+ */
+export async function suggestedAccounts(db: Db, kind: TxKind): Promise<{ from: number | null; to: number | null }> {
+  const active = await db.all<{ id: number }>(
+    'SELECT id FROM accounts WHERE archived_at IS NULL ORDER BY sort_order, id',
+  );
+  const ids = new Set(active.map((a) => a.id));
+  const last = await db.first<Pick<Transaction, 'account_id' | 'to_account_id'>>(
+    `SELECT account_id, to_account_id FROM transactions
+     WHERE kind = ? AND parent_id IS NULL AND source = 'manual'
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [kind],
+  );
+  const first = active[0]?.id ?? null;
+  const from = last && ids.has(last.account_id) ? last.account_id : first;
+  if (kind !== 'transfer') return { from, to: null };
+  const lastTo = last?.to_account_id;
+  const to = lastTo != null && ids.has(lastTo) && lastTo !== from ? lastTo : (active.find((a) => a.id !== from)?.id ?? null);
+  return { from, to };
+}

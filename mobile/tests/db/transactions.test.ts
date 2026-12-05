@@ -10,8 +10,10 @@ import {
   deleteTransaction,
   getTransaction,
   listTransactions,
+  suggestedAccounts,
   updateTransaction,
 } from '../../src/db/transactions.ts';
+import { groupByDay, netEffect, txMeta, txTitle } from '../../src/lib/txDisplay.ts';
 import { periodTotals } from '../../src/db/totals.ts';
 import { DataError } from '../../src/db/types.ts';
 import { at, c, freshDb, nodeDb } from '../helpers/nodeDb.ts';
@@ -325,5 +327,34 @@ describe('QA round 1 regressions', () => {
     await new Promise((r) => setTimeout(r, 80));
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /tx handle/);
+  });
+});
+
+describe('Add screen helpers', () => {
+  test('suggested accounts follow the newest manual entry of that kind', async () => {
+    assert.deepEqual(await suggestedAccounts(db, 'expense'), { from: mtn, to: null }); // first account
+    assert.deepEqual(await suggestedAccounts(db, 'transfer'), { from: mtn, to: telecel });
+    await expense({ accountId: gcb });
+    await createTransaction(db, { kind: 'transfer', amount: 100, accountId: telecel, toAccountId: gcb, occurredAt: at(2026, 12, 2) });
+    assert.equal((await suggestedAccounts(db, 'expense')).from, gcb);
+    assert.equal((await suggestedAccounts(db, 'income')).from, mtn); // nothing yet for income
+    assert.deepEqual(await suggestedAccounts(db, 'transfer'), { from: telecel, to: gcb });
+    await removeAccount(db, gcb); // archived (it has entries)
+    assert.equal((await suggestedAccounts(db, 'expense')).from, mtn);
+    assert.deepEqual(await suggestedAccounts(db, 'transfer'), { from: telecel, to: mtn });
+  });
+
+  test('list rows: titles, meta, net effect and day groups', async () => {
+    const lunch = await expense({ note: 'KFC Osu', fee: c(1), occurredAt: at(2026, 12, 18, 13) });
+    await createTransaction(db, { kind: 'income', amount: c(10), accountId: mtn, categoryId: gift, occurredAt: at(2026, 12, 18, 9) });
+    await createTransaction(db, { kind: 'transfer', amount: c(500), accountId: mtn, toAccountId: gcb, fee: c(5), occurredAt: at(2026, 12, 17, 8) });
+    const rows = await listTransactions(db);
+    const names = new Map([[mtn, 'MTN MoMo'], [gcb, 'GCB Bank']]);
+    assert.deepEqual(rows.map((r) => txTitle(r, names)), ['KFC Osu', 'Gift', 'Transfer']);
+    assert.deepEqual(rows.map((r) => txMeta(r, names)), ['Food · GCB Bank', 'MTN MoMo', 'MTN MoMo → GCB Bank']);
+    assert.deepEqual(rows.map(netEffect), [-c(87), c(10), -c(5)]);
+    const days = groupByDay(rows, new Date(at(2026, 12, 18, 20)));
+    assert.deepEqual(days.map((d) => [d.title, d.net, d.data.length]), [['Today', -c(77), 2], ['Yesterday', -c(5), 1]]);
+    assert.equal(days[0].data[0].id, lunch.id);
   });
 });

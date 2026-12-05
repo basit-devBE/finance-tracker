@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { DbProvider } from '@/db/DbProvider';
+import { UndoToast } from '@/features/transactions/UndoToast';
 import { colors } from '@/theme/tokens';
 
 // Keep the splash screen up until fonts and the database are ready, so nothing flashes.
@@ -58,7 +59,10 @@ export default function RootLayout() {
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/start-day" />
         <Stack.Screen name="account/[id]" />
+        <Stack.Screen name="add" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="transaction/[id]" />
       </Stack>
+      <UndoToast />
     </DbProvider>
   );
 }

@@ -9,6 +9,27 @@ const paths = {
   close: <Path d="M6 6l12 12M18 6 6 18" />,
   plus: <Path d="M12 5v14M5 12h14" />,
   check: <Path d="M5 12.5 10 17 19 7" />,
+  edit: <Path d="M4 20h4L19 9l-4-4L4 16z" />,
+  search: (
+    <>
+      <Circle cx={11} cy={11} r={7} />
+      <Path d="m20 20-3.5-3.5" />
+    </>
+  ),
+  swap: <Path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4" />,
+  backspace: (
+    <>
+      <Path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z" />
+      <Path d="m12 9 6 6M18 9l-6 6" />
+    </>
+  ),
+  calendar: (
+    <>
+      <Path d="M4 6h16v14H4z" />
+      <Path d="M4 10h16M8 3v4M16 3v4" />
+    </>
+  ),
+  down: <Path d="m6 9 6 6 6-6" />,
   lock: (
     <>
       <Path d="M6 11h12v9H6z" />
