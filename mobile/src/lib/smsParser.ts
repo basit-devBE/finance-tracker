@@ -45,6 +45,12 @@ export type SmsParsed = {
   /** From the text when it has a date and time, else null (use when it arrived). */
   occurredAt: number | null;
   hint: SmsHint;
+  /**
+   * False when the format never states its charge although one is taken (Telecel withdrawals:
+   * found by the Phase 8a balance check, 62 of 85 off by a fee-sized amount). The fee is then
+   * worked out from the balance when the message is added (spec §3.9).
+   */
+  feeStated: boolean;
 };
 
 export type SmsParseResult = SmsParsed | { status: 'not_money' } | { status: 'unrecognised' };
@@ -119,10 +125,10 @@ export function parseSmsDate(body: string): number | null {
   return Number.isFinite(t) ? t : null;
 }
 
-type Fields = Omit<SmsParsed, 'status' | 'occurredAt'> & { occurredAt?: number | null };
+type Fields = Omit<SmsParsed, 'status' | 'occurredAt' | 'feeStated'> & { occurredAt?: number | null; feeStated?: boolean };
 
 function done(body: string, f: Fields): SmsParsed {
-  return { status: 'parsed', ...f, occurredAt: f.occurredAt === undefined ? parseSmsDate(body) : f.occurredAt };
+  return { status: 'parsed', ...f, occurredAt: f.occurredAt === undefined ? parseSmsDate(body) : f.occurredAt, feeStated: f.feeStated ?? true };
 }
 
 const base = (direction: 'in' | 'out', hint: SmsHint): Fields => ({
@@ -432,7 +438,8 @@ function parseTelecel(b: string): SmsParseResult {
   // "You have withdrawn GHS X from AGENT - NAME on DATE …"
   m = new RegExp(String.raw`You have withdrawn GHS\s*${AMT} from \S+\s*-\s*(.+?)\s*\.?\s*on \d`, 'i').exec(b);
   if (m) {
-    return done(b, { ...base('out', 'cash_out'), amount: cedisToPesewas(m[1]), fee, balanceAfter: balance, counterparty: titleCase(m[2]), providerTxnId: txn });
+    // The fee is taken but never mentioned in this format.
+    return done(b, { ...base('out', 'cash_out'), amount: cedisToPesewas(m[1]), fee, balanceAfter: balance, counterparty: titleCase(m[2]), providerTxnId: txn, feeStated: false });
   }
 
   // "Your bundle purchase request of GHS X … Your new Telecel Cash balance is GHS B."
@@ -556,15 +563,24 @@ export type ChainPair = {
 };
 
 export function balanceChain(items: { parsed: SmsParsed; at: number }[]): { checked: number; agree: number; mismatches: number[]; pairs: ChainPair[] } {
-  const withBal = items.map((x, i) => ({ ...x, i })).filter((x) => x.parsed.balanceAfter != null).sort((a, b) => a.at - b.at);
+  // All messages in time order. Ones that state no balance (e.g. an overdraft repayment) still
+  // move the running balance until the next stated one.
+  const ordered = items.map((x, i) => ({ ...x, i })).sort((a, b) => a.at - b.at);
   const pairs: ChainPair[] = [];
-  for (let k = 1; k < withBal.length; k++) {
-    const prev = withBal[k - 1].parsed.balanceAfter!;
-    const p = withBal[k].parsed;
+  let running: number | null = null;
+  for (const x of ordered) {
+    const p = x.parsed;
     const change = p.direction === 'in' ? p.amount - p.fee : -(p.amount + p.fee + p.elevy);
-    const missing = prev + change - p.balanceAfter!; // > 0: more left the wallet than the text says
-    const ok = Math.abs(missing) <= 1;
-    pairs.push({ i: withBal[k].i, ok, hiddenCharge: !ok && missing > 0 && missing <= Math.max(200, p.amount * 0.03) });
+    if (p.balanceAfter == null) {
+      if (running != null) running += change;
+      continue;
+    }
+    if (running != null) {
+      const missing = running + change - p.balanceAfter; // > 0: more left the wallet than the text says
+      const ok = Math.abs(missing) <= 1;
+      pairs.push({ i: x.i, ok, hiddenCharge: !ok && missing > 0 && missing <= Math.max(200, p.amount * 0.03) });
+    }
+    running = p.balanceAfter;
   }
   return {
     checked: pairs.length,

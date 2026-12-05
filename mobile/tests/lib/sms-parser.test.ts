@@ -103,7 +103,7 @@ describe('Telecel Cash', () => {
     assert.deepEqual([a.hint, a.amount, a.balanceAfter, a.counterpartyNumber], ['airtime', c(2), c(245.82), '0201234567']);
     assert.equal(ok('telecel', '0000015555149039 Confirmed. GHS10.00 paid to 123456 - Airtime Purchase on 2026-12-04 at 10:00:00. Your new Telecel Cash balance is GHS235.82. You were charged GHS0.00. Your E-levy charge is GHS0.00. Reference: x.. Sendi k3k3!').hint, 'airtime');
     const w = ok('telecel', '0000015555149040 Confirmed. You have withdrawn GHS100.00 from A12345 - KOFI ENTERPRISE on 2026-12-04 at 10:00:00. Your Telecel Cash balance is GHS135.82.');
-    assert.deepEqual([w.hint, w.counterparty, w.balanceAfter], ['cash_out', 'Kofi Enterprise', c(135.82)]);
+    assert.deepEqual([w.hint, w.counterparty, w.balanceAfter, w.feeStated], ['cash_out', 'Kofi Enterprise', c(135.82), false]);
     const b = ok('telecel', '0000015555149041 confirmed. Your bundle purchase request of GHS5.00 on 2026-12-04 has been received at 10:00:00. Kindly wait for confirmation. Your new Telecel Cash balance is GHS130.82.');
     assert.deepEqual([b.hint, b.amount], ['bundle', c(5)]);
     assert.equal(ok('telecel', '0000015555149042 Confirmed. You have purchased COL123 from JuniPay (Shortcode 1234) for GHS10.00. Your account balance is now GHS120.82.').counterparty, 'Junipay');
@@ -162,4 +162,11 @@ test('balance chain: consecutive balances agree when amounts and fees are read r
     msg('Cash Out made for GHS 50.00 to KOFI ENTERPRISE. Current Balance: GHS 49.25 Financial Transaction Id: 10000000003. Fee charged: GHS 0.00.', 2),
   ]);
   assert.deepEqual(fee.pairs.map((x) => [x.ok, x.hiddenCharge]), [[false, true]]);
+  // A message without a balance (overdraft repaid) still moves the running balance.
+  const gapless = balanceChain([
+    msg('Payment received for GHS 100.00 from YAW BOATENG Current Balance: GHS 100.00 . Available Balance: GHS 100.00. Reference: 1. Transaction ID: 10000000001. TRANSACTION FEE: 0.00', 1),
+    msg('An amount 30.00 GHS has been repaid from your account FRI:12345678/MM on 2026-12-04 12:00:00. Financial transaction id: 10000000005.', 2),
+    msg('Payment made for GHS 20.00 to AMA OWUSU Current Balance: GHS 50.00 . Available Balance: GHS 50.00. Reference: 1. Transaction ID: 10000000006. Fee charged: GHS 0.00 Tax charged: 0.', 3),
+  ]);
+  assert.deepEqual([gapless.checked, gapless.agree], [1, 1]);
 });

@@ -311,6 +311,7 @@ The mascot-moods mockup text will be updated to match this.
    - **Same one** links the message (`matched`), copies the message's exact time onto the entry, and adds the message's fee rows if the entry had none.
    - **Add anyway** creates a new one.
 5. Otherwise the message is **`pending`** in Review, with a suggested category: `payee_rules` (payee, kind) → `out` = Sending, `in` = Received.
+6. **Unstated fees.** Some formats take a charge without mentioning it (Telecel withdrawals, found by the Phase 8a balance check). When such a message is added and the account's balance just before is known, fee = balance before − amount − balance after; it's kept only if it's fee-sized (> 0 and ≤ 3% of the amount or ≤ GH₵2) and stored as a normal fee row.
 6. **Add it** creates the transaction plus fee rows (`added`). **Ignore** → `ignored`. **"This was a transfer to/from…"** is available in Review and in Details for SMS-created expenses and income. It converts the entry and remembers the counterparty (§2.6b).
 7. **Auto-add** (if on) applies only to messages received **after** `sms_enabled_at`, fully parsed, and not matching anything in step 3 or 4. Messages found by the scan always go to Review.
 8. **Editing** an SMS-created transaction is allowed (amount, account, category…). The message keeps its original text.
