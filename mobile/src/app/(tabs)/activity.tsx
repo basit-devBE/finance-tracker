@@ -241,7 +241,7 @@ export default function ActivityScreen() {
       <Fab onPress={() => router.push('/add')} />
 
       <Sheet visible={monthSheet} title="Show" onClose={() => setMonthSheet(false)}>
-        <ScrollView style={styles.monthList}>
+        <View style={styles.monthList}>
           {options.map((o) => {
             const selected = o.key === month?.key;
             return (
@@ -262,7 +262,7 @@ export default function ActivityScreen() {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       </Sheet>
     </SafeAreaView>
   );
@@ -291,6 +291,6 @@ const styles = StyleSheet.create({
   day: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space[5], marginBottom: space[2], marginHorizontal: space[1] },
   empty: { padding: space[6], textAlign: 'center' },
   emptyBox: { alignItems: 'center', gap: space[3], padding: space[8] },
-  monthList: { maxHeight: 420, marginHorizontal: -space[5] },
+  monthList: { marginHorizontal: -space[5] },
   monthRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: space[5] },
 });
