@@ -1,4 +1,4 @@
-import { formatCedis, formatWholeCedis } from './money.ts';
+import { formatCedis, formatCedisShort, formatWholeCedis } from './money.ts';
 import type { Mood } from './mood.ts';
 
 /** A sentence with some parts in bold (amounts), so the UI can style them. */
@@ -25,10 +25,13 @@ export type SayInput = {
 const b = (text: string) => ({ text, bold: true });
 const t = (text: string) => ({ text });
 
-/** "for the next 13 days", "for tomorrow too", "for today, the last day". */
+/**
+ * "for the next 13 days", "until the month ends", "for today, the last day".
+ * Days to go are days after today (spec §3.6), matching the per-day figure.
+ */
 function forTheRest(daysToGo: number): string {
   if (daysToGo <= 0) return 'for today, the last day';
-  if (daysToGo === 1) return 'for today and tomorrow';
+  if (daysToGo === 1) return 'until the month ends';
   return `for the next ${daysToGo} days`;
 }
 
@@ -70,7 +73,7 @@ export const saidText = (said: Said) => said.map((p) => p.text).join('');
 export function overTip(lines: Line[], nextMonthName: string): { title: string; body: string } | null {
   const over = lines.filter((l) => l.status === 'over').sort((x, y) => x.left - y.left);
   if (!over.length) return null;
-  const amount = (l: Line) => formatCedis(-l.left).replace('.00', '');
+  const amount = (l: Line) => formatCedisShort(-l.left);
   const [first, second] = over;
   const title = second ? `Most of it went on ${first.name} and ${second.name}` : `${first.name} is past its budget`;
   const parts = [first, second].filter(Boolean).map((l) => `${l.name} is ${amount(l)} over`);

@@ -42,7 +42,7 @@ export default function BudgetScreen() {
     Promise.all([getCategory(db, categoryId), getBudgetForCategory(db, categoryId), usualCategorySpend(db, categoryId)])
       .then(([cat, budget, usualSpend]) => {
         if (!alive) return;
-        if (!cat || cat.kind !== 'expense' || cat.hidden) return router.back();
+        if (!cat || cat.kind !== 'expense' || cat.hidden || cat.archived_at != null) return router.back();
         setCategory(cat);
         setExisting(budget);
         setUsual(usualSpend);
@@ -118,7 +118,7 @@ export default function BudgetScreen() {
 
   const tint = palette[category.color as PaletteName]?.tint ?? colors.canvas;
   const presets = budgetPresets(usual);
-  const usualRounded = usual != null ? Math.round(usual / 1000) * 1000 : null;
+  const usualRounded = usual; // already rounded to GH₵10 (spec §3.6)
   const hint =
     usualRounded != null
       ? `You usually spend about ${formatWholeCedis(usualRounded)} a month on ${category.name}.${
@@ -148,6 +148,7 @@ export default function BudgetScreen() {
                 keyboardType="decimal-pad"
                 accessibilityLabel="Monthly budget amount"
                 autoFocus={!existing}
+                maxFontSizeMultiplier={1}
                 // Sized to the amount so "GH₵" stays right beside it.
                 style={[styles.amount, { width: Math.max(1, amountText.length) * 30 + 24 }]}
               />
@@ -181,11 +182,8 @@ export default function BudgetScreen() {
           <Card>
             <SwitchRow
               title={`Warn me at ${warnPct ?? DEFAULT_WARN}%`}
-              subtitle={
-                warnPct != null && amount
-                  ? `A gentle nudge at ${formatCedisShort(Math.round((amount * warnPct) / 100))}`
-                  : 'The bar turns yellow when you’re close'
-              }
+              // A percentage, not an amount: carried-over money raises the limit it applies to.
+              subtitle={`The bar turns yellow when ${warnPct ?? DEFAULT_WARN}% of the month’s budget is used`}
               value={warnPct != null}
               onChange={(on) => setWarnPct(on ? (existing?.warn_pct ?? DEFAULT_WARN) : null)}
             />
