@@ -126,3 +126,25 @@ export function syncSms(db: Db): Promise<number> {
   });
   return run;
 }
+
+/**
+ * DEVELOPMENT ONLY: read the last `days` of payment SMS regardless of when accounts were added,
+ * to check capture and SIM tagging on real messages without making a payment. Doesn't move
+ * `sms_last_scan_at`. Returns per-SIM counts of what was read (no message text).
+ */
+export async function devLookBack(db: Db, days: number): Promise<{ read: number; added: number; perSim: Record<string, number> }> {
+  if (!smsAvailable || !SmsReader || !(await smsPermissionGranted())) return { read: 0, added: 0, perSim: {} };
+  await SmsReader.setAllowList(ALL_SENDERS);
+  const inbox = await SmsReader.readInbox(Date.now() - days * 86_400_000, SCAN_LIMIT);
+  const added = await saveCapturedSms(
+    db,
+    inbox.map((m) => ({ address: m.address, body: m.body, date: m.date, simSlot: m.simSlot ?? null })),
+  );
+  const perSim: Record<string, number> = {};
+  for (const m of inbox) {
+    const k = `${m.address} · ${m.simSlot == null ? 'SIM unknown' : `SIM ${m.simSlot + 1}`}`;
+    perSim[k] = (perSim[k] ?? 0) + 1;
+  }
+  if (__DEV__) console.log(`[sms] look back ${days} days: read ${inbox.length}, new ${added}`, perSim);
+  return { read: inbox.length, added, perSim };
+}
