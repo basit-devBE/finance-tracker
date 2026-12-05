@@ -60,6 +60,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/start-day" />
         <Stack.Screen name="settings/sms" />
+        <Stack.Screen name="settings/sms-formats" />
         <Stack.Screen name="account/[id]" />
         <Stack.Screen name="add" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="transaction/[id]" />
