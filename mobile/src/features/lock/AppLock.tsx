@@ -1,4 +1,5 @@
-import * as LocalAuthentication from 'expo-local-authentication';
+import { requireOptionalNativeModule } from 'expo';
+import type * as LocalAuthenticationType from 'expo-local-authentication';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Modal, Platform, StyleSheet, View } from 'react-native';
 
@@ -9,18 +10,28 @@ import { useDb } from '@/db/DbProvider';
 import { getSetting, setSetting } from '@/db/settings';
 import { colors, space } from '@/theme/tokens';
 
+/**
+ * The fingerprint module is native: an older app build without it must still start (the lock
+ * is then just unavailable), so it's loaded only if its native half is present.
+ */
+const LocalAuthentication: typeof LocalAuthenticationType | null = requireOptionalNativeModule('ExpoLocalAuthentication')
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require('expo-local-authentication') as typeof LocalAuthenticationType)
+  : null;
+
 /** Locks again after this long away from the app. */
 const RELOCK_AFTER_MS = 60_000;
 
 /** Ask for the fingerprint (or the phone's PIN/pattern as a fallback). */
 export async function unlockWithDevice(promptMessage = 'Unlock Finance Tracker'): Promise<boolean> {
+  if (!LocalAuthentication) return false;
   const r = await LocalAuthentication.authenticateAsync({ promptMessage, cancelLabel: 'Cancel', disableDeviceFallback: false });
   return r.success;
 }
 
 /** Can this phone lock the app (a fingerprint, or at least a screen lock)? */
 export async function canLock(): Promise<boolean> {
-  if (Platform.OS === 'web') return false;
+  if (Platform.OS === 'web' || !LocalAuthentication) return false;
   const level = await LocalAuthentication.getEnrolledLevelAsync();
   return level !== LocalAuthentication.SecurityLevel.NONE;
 }
