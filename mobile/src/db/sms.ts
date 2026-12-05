@@ -6,14 +6,15 @@ import type { BindValue, Db } from './db.ts';
 export type CapturedSms = { address: string; body: string; date: number; simSlot?: number | null };
 
 /**
- * The parser fields for a message, as stored (spec §2.5). `not_money` keeps no text, only the
- * fingerprint, and is never offered in Review.
+ * The parser fields for a message, as stored (spec §2.5). `not_money` is never offered in
+ * Review. Its text is kept (a later parser may read it after all) except for OTP/PIN messages,
+ * which keep none.
  */
 function parsedColumns(provider: 'mtn' | 'telecel', body: string, receivedAt: number) {
   const r = parseSms(provider, body);
   if (r.status !== 'parsed') {
     return {
-      body: r.status === 'not_money' ? null : body,
+      body: r.status === 'not_money' && r.secret ? null : body,
       parse_status: r.status,
       review_status: r.status === 'not_money' ? 'ignored' : 'pending',
       direction: null, amount: null, fee: null, elevy: null, balance_after: null,
@@ -91,15 +92,19 @@ export async function smsStats(db: Db): Promise<SmsStats> {
 }
 
 /**
- * Re-read messages saved by an older parser (spec §2.5): only rows still waiting (`pending`)
- * or never parsed. Rows already turned into entries are left alone. If the transaction ID a
+ * Re-read messages saved by an older parser (spec §2.5): rows still waiting (`pending`) and
+ * rows the parser set aside as not money. Rows turned into entries, and messages the user
+ * chose to ignore, are left alone. If the transaction ID a
  * re-read finds belongs to another message, the row becomes `duplicate` (spec §3.9 step 2).
  */
 export async function reparseOldSms(db: Db): Promise<number> {
   return db.transaction(async (tx) => {
     const rows = await tx.all<{ id: number; provider: 'mtn' | 'telecel'; body: string | null; received_at: number }>(
       `SELECT id, provider, body, received_at FROM sms_messages
-       WHERE parser_version < ? AND review_status = 'pending' AND body IS NOT NULL`,
+       WHERE parser_version < ? AND body IS NOT NULL AND transaction_id IS NULL
+         -- Waiting, or set aside by the parser as not money. Never one the user chose to ignore.
+         AND (review_status = 'pending' OR (review_status = 'ignored' AND parse_status = 'not_money'))
+       ORDER BY received_at, id`,
       [PARSER_VERSION],
     );
     for (const r of rows) {

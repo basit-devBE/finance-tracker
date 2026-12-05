@@ -1,3 +1,4 @@
+import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,6 +22,12 @@ type Coverage = { provider: string; total: number; parsed: number; notMoney: num
  * (names, numbers, amounts, IDs and links hidden), to build the parser from real formats.
  */
 export default function SmsFormatsScreen() {
+  // Test builds only: a release build can't open it, even by link (financetracker://…).
+  if (!__DEV__) return <Redirect href="/settings/sms" />;
+  return <SmsFormats />;
+}
+
+function SmsFormats() {
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

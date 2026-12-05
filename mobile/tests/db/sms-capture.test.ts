@@ -54,12 +54,17 @@ test('the same message seen by the receiver and the scan either side of midnight
   assert.equal(await saveCapturedSms(db, [{ address: 'MobileMoney', body, date: late + 40 * 3600_000 }]), 1);
 });
 
-test('promos keep no text and are never offered; old rows are re-read; ID clashes become duplicates', async () => {
+test('promos are never offered, OTPs keep no text; old rows are re-read; ID clashes become duplicates', async () => {
   const db = await freshDb();
   const t = at(2026, 12, 18, 9);
-  await saveCapturedSms(db, [{ address: 'MobileMoney', body: 'Need cash now? Get a MoMo Loan in minutes. Dial *170#', date: t }]);
-  const promo = await db.first<{ body: string | null; parse_status: string; review_status: string }>('SELECT body, parse_status, review_status FROM sms_messages');
-  assert.deepEqual({ ...promo }, { body: null, parse_status: 'not_money', review_status: 'ignored' });
+  await saveCapturedSms(db, [
+    { address: 'MobileMoney', body: 'Need cash now? Get a MoMo Loan in minutes. Dial *170#', date: t },
+    { address: 'MobileMoney', body: '<#> MoMo: This OTP gives access to your wallet. 123456 to complete your login.', date: t },
+  ]);
+  const rows = await db.all<{ body: string | null; parse_status: string; review_status: string }>('SELECT body, parse_status, review_status FROM sms_messages ORDER BY id');
+  // Promos keep their text (a later parser can still read it); OTPs keep none.
+  assert.deepEqual(rows.map((r) => [r.body != null, r.parse_status, r.review_status]), [[true, 'not_money', 'ignored'], [false, 'not_money', 'ignored']]);
+  await db.run('DELETE FROM sms_messages');
 
   // Rows saved by Phase 7 (parser 0) get read now; one shares a transaction ID with a newer row.
   const raw = (fp: string, body: string) =>
