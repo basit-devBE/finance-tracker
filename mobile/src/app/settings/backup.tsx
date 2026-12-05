@@ -14,7 +14,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Sheet } from '@/components/Sheet';
 import { TextField } from '@/components/TextField';
-import { applyRestore, BackupFileError, inspectBackupFile, makeBackupFile, prepareRestore } from '@/db/backup';
+import { applyRestore, BackupFileError, inspectBackupFile, makeBackupFile, prepareRestore, sweepBackupCache } from '@/db/backup';
 import { useDb } from '@/db/DbProvider';
 import { exportTransactionsCsv } from '@/db/exportCsv';
 import { NewerDatabaseError } from '@/db/migrate';
@@ -41,6 +41,7 @@ export default function BackupScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      sweepBackupCache();
       getSetting(db, 'last_backup_at')
         .then((v) => setLastBackup(v ? Number(v) : null))
         .catch(() => undefined);
@@ -75,12 +76,15 @@ export default function BackupScreen() {
     setBusy('backup');
     setMessage(null);
     try {
-      const file = await makeBackupFile(sqlite, protect ? pass : undefined);
+      const file = await makeBackupFile(db, sqlite, protect ? pass : undefined);
       await share(file, 'application/octet-stream', 'Save your Finance Tracker backup');
+      // Android can't tell whether the share sheet was used or dismissed: say what we know.
       const now = Date.now();
       await setSetting(db, 'last_backup_at', String(now));
       setLastBackup(now);
-      setMessage({ text: protect ? 'Backup saved, locked with your passphrase.' : 'Backup saved.' });
+      setMessage({
+        text: `Backup file made${protect ? ', locked with your passphrase' : ''}. Check it reached Drive or Files.`,
+      });
     } catch (e) {
       console.error('Backup failed', e);
       setMessage({ text: 'Couldn’t make the backup. Please try again.', bad: true });
@@ -134,8 +138,7 @@ export default function BackupScreen() {
           onPress: async () => {
             setBusy('restore');
             try {
-              await applyRestore(sqlite, restored);
-              await reloadAppAsync('Restored a backup');
+              await applyRestore(db, sqlite, restored, () => reloadAppAsync('Restored a backup'));
             } catch (e) {
               showRestoreError(e);
               setBusy(null);

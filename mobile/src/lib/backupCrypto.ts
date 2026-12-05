@@ -58,7 +58,8 @@ export class BackupPassphraseError extends Error {
 export async function decryptBackup(file: Uint8Array, passphrase: string): Promise<Uint8Array> {
   if (backupKind(file) !== 'encrypted' || file[4] !== VERSION || file.length < 37 + 16) throw new BackupPassphraseError();
   const iterations = new DataView(file.buffer, file.byteOffset).getUint32(5);
-  if (iterations < 10_000 || iterations > 10_000_000) throw new BackupPassphraseError();
+  // From an untrusted file: refuse silly costs (pure-JS PBKDF2 at 1M is already several seconds).
+  if (iterations < 10_000 || iterations > 1_000_000) throw new BackupPassphraseError();
   const key = await deriveKey(passphrase, file.subarray(9, 25), iterations);
   try {
     return gcm(key, file.subarray(25, 37)).decrypt(file.subarray(37));
@@ -72,3 +73,19 @@ export function backupFileName(now: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `finance-tracker-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.ftbackup`;
 }
+
+/**
+ * The live database runs in WAL mode, and a snapshot of it says so in its header (bytes 18 and
+ * 19 = 2). SQLite's in-memory engine can't open a WAL image ("unable to open database file"),
+ * so images are marked as normal rollback-journal databases (1). Safe: the snapshot already
+ * holds everything; the flag only says how to open it.
+ */
+export function asRollbackJournal(image: Uint8Array): Uint8Array {
+  const copy = image.slice();
+  if (copy.length > 19) {
+    copy[18] = 1;
+    copy[19] = 1;
+  }
+  return copy;
+}
+

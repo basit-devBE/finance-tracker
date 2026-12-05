@@ -53,3 +53,24 @@ test('CSV: quoting, formula guard, fees folded in, amounts in cedis', async () =
   assert.equal(lines[1], '2026-12-02,13:05,expense,86.00,0.50,MTN MoMo,,Food,,"KFC, Osu",manual');
   assert.equal(lines[2], '2026-12-03,09:00,transfer,50.00,0.00,MTN MoMo,GCB Bank,,,,manual');
 });
+
+test('a WAL database snapshot opens once marked as a rollback-journal image (restore blocker)', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { mkdtempSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { asRollbackJournal } = await import('../../src/lib/backupCrypto.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'ft-wal-'));
+  const live = new DatabaseSync(join(dir, 'live.db'));
+  live.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (x); INSERT INTO t VALUES (42); PRAGMA wal_checkpoint(TRUNCATE);");
+  live.close();
+  const image = new Uint8Array(readFileSync(join(dir, 'live.db')));
+  assert.deepEqual([image[18], image[19]], [2, 2]); // WAL, as the phone's snapshot is
+  const fixed = asRollbackJournal(image);
+  assert.deepEqual([fixed[18], fixed[19], image[18]], [1, 1, 2]); // copy changed, original untouched
+  writeFileSync(join(dir, 'restored.db'), fixed);
+  const restored = new DatabaseSync(join(dir, 'restored.db'));
+  assert.equal((restored.prepare('PRAGMA integrity_check').get() as { integrity_check: string }).integrity_check, 'ok');
+  assert.equal((restored.prepare('SELECT x FROM t').get() as { x: number }).x, 42);
+  restored.close();
+});
