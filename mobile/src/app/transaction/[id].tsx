@@ -9,6 +9,7 @@ import { Card, Divider } from '@/components/Card';
 import { Icon } from '@/components/Icon';
 import { ListRow } from '@/components/ListRow';
 import { listAccounts } from '@/db/accounts';
+import { getBudgetForCategory, hasAnyBudget } from '@/db/budgets';
 import { getCategory } from '@/db/categories';
 import { useDb } from '@/db/DbProvider';
 import { deleteTransaction, getTransaction, type TransactionWithFees } from '@/db/transactions';
@@ -18,7 +19,13 @@ import { fullDateTime } from '@/lib/dates';
 import { formatCedis } from '@/lib/money';
 import { colors, palette, radius, space, type PaletteName } from '@/theme/tokens';
 
-type Loaded = { t: TransactionWithFees; category: Category | null; accounts: Map<number, Account> };
+type Loaded = {
+  t: TransactionWithFees;
+  category: Category | null;
+  accounts: Map<number, Account>;
+  /** An expense in a category without a budget, while other budgets exist. */
+  outsideBudgets: boolean;
+};
 
 /** One transaction (mockup txn-detail): what, when, where, fees; edit or delete. */
 export default function TransactionScreen() {
@@ -36,11 +43,20 @@ export default function TransactionScreen() {
         const t = await getTransaction(db, Number(id));
         if (!alive) return;
         if (!t) return router.back();
-        const [category, accounts] = await Promise.all([
+        const [category, accounts, anyBudget, ownBudget] = await Promise.all([
           t.category_id != null ? getCategory(db, t.category_id) : Promise.resolve(null),
           listAccounts(db, { includeArchived: true }),
+          hasAnyBudget(db),
+          t.kind === 'expense' && t.category_id != null ? getBudgetForCategory(db, t.category_id) : Promise.resolve(null),
         ]);
-        if (alive) setData({ t, category, accounts: new Map(accounts.map((a) => [a.id, a])) });
+        if (alive) {
+          setData({
+            t,
+            category,
+            accounts: new Map(accounts.map((a) => [a.id, a])),
+            outsideBudgets: t.kind === 'expense' && anyBudget && !ownBudget && !category?.hidden,
+          });
+        }
       })().catch((e) => {
         console.error('Transaction failed to load', e);
         if (alive) setLoadError(true);
@@ -166,6 +182,12 @@ export default function TransactionScreen() {
           <ListRow title="Added" value={t.source === 'sms' ? 'From SMS' : 'By you'} />
         </Card>
 
+        {data.outsideBudgets ? (
+          <AppText variant="caption" style={styles.center}>
+            {category?.name ?? 'This category'} has no budget, so this was outside your budgets. It still counts towards
+            your monthly plan.
+          </AppText>
+        ) : null}
         {backdated.length ? (
           <AppText variant="caption" style={styles.center}>
             Before you added {backdated.map((a) => a.name).join(' and ')}, so{' '}

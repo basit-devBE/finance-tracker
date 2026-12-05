@@ -12,7 +12,7 @@ import {
 } from '../lib/period.ts';
 import type { Db } from './db.ts';
 import { getMonthStartDay } from './settings.ts';
-import { categorySpent, periodTotals } from './totals.ts';
+import { categorySpent, periodTotals, spentByCategory } from './totals.ts';
 import { DataError, type Budget, type BudgetPeriodRow, type Category } from './types.ts';
 
 /** Carry is recalculated for the first few days of a period, so late-confirmed SMS count. */
@@ -175,6 +175,10 @@ export function categoriesWithoutBudget(db: Db): Promise<Category[]> {
   );
 }
 
+export async function hasAnyBudget(db: Db): Promise<boolean> {
+  return (await db.first<{ n: number }>('SELECT EXISTS (SELECT 1 FROM budgets) AS n'))?.n === 1;
+}
+
 export async function deleteBudget(db: Db, budgetId: number): Promise<void> {
   await db.transaction((tx) => tx.run('DELETE FROM budgets WHERE id = ?', [budgetId]));
 }
@@ -213,6 +217,8 @@ export type Overview = {
   perDay: number | null;
   mood: Mood;
   lines: BudgetLine[];
+  /** Spending this period in categories without a budget, largest first. It still uses up the plan. */
+  outside: { categoryId: number; name: string; emoji: string; color: string; spent: number }[];
 };
 
 /** Everything Home and Budgets show for the period containing `now` (spec §3.6, §3.7). */
@@ -266,6 +272,10 @@ export async function budgetOverview(db: Db, now: Date = new Date()): Promise<Ov
     }
 
     const { spent, income } = await periodTotals(tx, from, to);
+    const budgeted = new Set(lines.map((l) => l.categoryId));
+    const outside = (await spentByCategory(tx, from, to))
+      .filter((c) => !budgeted.has(c.category_id))
+      .map((c) => ({ categoryId: c.category_id, name: c.name, emoji: c.emoji, color: c.color, spent: c.spent }));
     const hasBudgets = lines.length > 0;
     const plan = lines.reduce((s, l) => s + l.limit, 0);
     const left = hasBudgets ? plan - spent : null;
@@ -290,6 +300,7 @@ export async function budgetOverview(db: Db, now: Date = new Date()): Promise<Ov
         anyBudgetOver: lines.some((l) => l.status === 'over'),
       }),
       lines,
+      outside,
     };
   });
 }
