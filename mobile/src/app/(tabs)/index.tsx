@@ -5,10 +5,13 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AccountIcon } from '@/components/AccountIcon';
 import { AppText } from '@/components/AppText';
+import { Button } from '@/components/Button';
 import { Card, Divider } from '@/components/Card';
 import { Fab } from '@/components/Fab';
 import { Icon } from '@/components/Icon';
 import { Pebble, type PebbleMood } from '@/components/Pebble';
+import { Pill } from '@/components/Pill';
+import { Progress } from '@/components/Progress';
 import { Screen } from '@/components/Screen';
 import { TxRow } from '@/components/TxRow';
 import { listAccounts } from '@/db/accounts';
@@ -18,7 +21,9 @@ import { useDb } from '@/db/DbProvider';
 import { listTransactions, type ListedTransaction } from '@/db/transactions';
 import type { Account } from '@/db/types';
 import { usePendingDelete } from '@/features/transactions/usePendingDelete';
-import { formatCedis } from '@/lib/money';
+import { formatCedis, formatCedisShort } from '@/lib/money';
+import { overTip, pebbleSay } from '@/lib/pebbleSay';
+import { periodName, type Period } from '@/lib/period';
 import { colors, palette, radius, shadow, space } from '@/theme/tokens';
 
 type HomeData = {
@@ -29,6 +34,12 @@ type HomeData = {
   /** Every account, archived too, for naming old entries. */
   names: Map<number, string>;
 };
+
+/** Name of the month after this period, for "January is a fresh start". */
+function nextMonthName(p: Period) {
+  const e = p.end;
+  return periodName({ start: e, end: new Date(e.getFullYear(), e.getMonth() + 1, e.getDate()) });
+}
 
 function greeting(now: Date) {
   const h = now.getHours();
@@ -78,6 +89,22 @@ export default function HomeScreen() {
     // `pending`: refresh once a delete finishes (totals and balances change).
   }, [db, focusTick, pending]);
 
+  const overview = data?.overview;
+  const said = data
+    ? pebbleSay({
+        mood: data.overview.mood,
+        hasBudgets: data.overview.hasBudgets,
+        hasTransactions: data.recent.length > 0,
+        dayOfPeriod: data.overview.dayOfPeriod,
+        daysToGo: data.overview.daysToGo,
+        spent: data.overview.spent,
+        plan: data.overview.plan,
+        left: data.overview.left,
+        perDay: data.overview.perDay,
+        lines: data.overview.lines,
+      })
+    : null;
+  const tip = overview ? overTip(overview.lines, nextMonthName(overview.period)) : null;
   const recent = (data?.recent ?? []).filter((t) => t.id !== pending?.id).slice(0, 5);
   const hasTransactions = (data?.recent.length ?? 0) > 0;
 
@@ -116,12 +143,20 @@ export default function HomeScreen() {
 
       <View style={styles.say}>
         <Pebble mood={mood} size={56} />
-        <AppText style={styles.flex}>
+        <AppText style={styles.flex} accessibilityLiveRegion="polite">
           {loadFailed
             ? 'I couldn’t load your data. Close the app and open it again.'
-            : data && !hasTransactions
-              ? 'Hi! I’m all set. Tap Add to record your first expense.'
-              : 'Hi! I’m Pebble.'}
+            : said
+              ? said.map((p, i) =>
+                  p.bold ? (
+                    <AppText key={i} variant="bodyStrong">
+                      {p.text}
+                    </AppText>
+                  ) : (
+                    p.text
+                  ),
+                )
+              : ' '}
         </AppText>
       </View>
 
@@ -136,11 +171,43 @@ export default function HomeScreen() {
           <AppText variant="hero">
             {whole}.{pesewas}
           </AppText>
+          {overview?.hasBudgets ? (
+            <AppText variant="bodyStrong" muted style={styles.of}>
+              of {formatCedisShort(overview.plan, { symbol: false })}
+            </AppText>
+          ) : null}
         </View>
-        {data && data.overview.income > 0 ? <MoneyIn income={data.overview.income} spent={data.overview.spent} /> : null}
+        {overview?.hasBudgets ? (
+          <View style={styles.plan}>
+            <Progress
+              value={overview.plan > 0 ? overview.spent / overview.plan : 1}
+              status={overview.mood === 'over' ? 'over' : overview.mood === 'worried' ? 'warning' : 'ok'}
+              height={12}
+            />
+            <View style={styles.pills}>
+              {(overview.left ?? 0) < 0 ? (
+                <Pill tone="coral" label={`${formatCedis(-(overview.left ?? 0))} over`} />
+              ) : (
+                <Pill tone="lime" label={`${formatCedis(overview.left ?? 0)} left`} />
+              )}
+              <Pill label={overview.daysToGo === 0 ? 'Last day' : `${overview.daysToGo} day${overview.daysToGo === 1 ? '' : 's'} to go`} />
+            </View>
+          </View>
+        ) : null}
+        {overview && overview.income > 0 ? <MoneyIn income={overview.income} spent={overview.spent} /> : null}
       </View>
 
-      {data && !hasTransactions ? (
+      {tip ? (
+        <View style={styles.tip}>
+          <AppText variant="bodyStrong">{tip.title}</AppText>
+          <AppText variant="label" muted>
+            {tip.body}
+          </AppText>
+          <Button label="See budgets" variant="soft" size="sm" style={styles.tipButton} onPress={() => navigation.navigate('budgets')} />
+        </View>
+      ) : null}
+
+      {data && (!hasTransactions || !overview?.hasBudgets) ? (
         <View style={styles.section}>
           <AppText variant="heading" accessibilityRole="header">
             Get started
@@ -167,14 +234,18 @@ export default function HomeScreen() {
               />
             )}
             <Divider />
-            <Step
-              n={2}
-              title="Add your first expense"
-              subtitle="Or income, or a transfer"
-              onPress={() => router.push('/add')}
-            />
+            {hasTransactions ? (
+              <Step done title="Add your first expense" subtitle="Done. Keep adding as you go" />
+            ) : (
+              <Step n={2} title="Add your first expense" subtitle="Or income, or a transfer" onPress={() => router.push('/add')} />
+            )}
             <Divider />
-            <Step n={3} title="Set a monthly budget" subtitle="Coming soon" />
+            <Step
+              n={3}
+              title="Set a monthly budget"
+              subtitle="Pebble keeps an eye on it for you"
+              onPress={() => router.push('/budget/new')}
+            />
           </Card>
         </View>
       ) : null}
@@ -358,6 +429,11 @@ const styles = StyleSheet.create({
   // Raises the currency symbol to sit near the top of the hero digits, as in the mockup.
   currency: { marginTop: space[2] },
   section: { gap: space[3], marginTop: space[2] },
+  of: { alignSelf: 'flex-end', marginBottom: space[2] },
+  plan: { gap: space[3], marginTop: space[4] },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  tip: { gap: space[1], padding: space[5], borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: palette.coral.tint },
+  tipButton: { alignSelf: 'flex-start', marginTop: space[2], backgroundColor: colors.card },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',

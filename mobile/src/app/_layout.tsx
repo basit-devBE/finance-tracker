@@ -61,6 +61,10 @@ export default function RootLayout() {
         <Stack.Screen name="account/[id]" />
         <Stack.Screen name="add" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="transaction/[id]" />
+        <Stack.Screen name="budget/new" />
+        <Stack.Screen name="budget/[categoryId]" />
+        <Stack.Screen name="categories" />
+        <Stack.Screen name="category/[id]" />
       </Stack>
       <UndoToast />
     </DbProvider>

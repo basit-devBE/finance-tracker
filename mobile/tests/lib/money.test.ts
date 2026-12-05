@@ -56,3 +56,10 @@ describe('normalizeGhanaPhone', () => {
     test(`rejects "${bad}"`, () => assert.equal(normalizeGhanaPhone(bad), null));
   }
 });
+
+test('formatCedisShort drops only a whole ".00"', async () => {
+  const { formatCedisShort } = await import('../../src/lib/money.ts');
+  assert.equal(formatCedisShort(90000), 'GH₵900');
+  assert.equal(formatCedisShort(14760, { symbol: false }), '147.60');
+  assert.equal(formatCedisShort(-280000), '−GH₵2,800');
+});

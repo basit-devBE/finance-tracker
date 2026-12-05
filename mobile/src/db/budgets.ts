@@ -161,6 +161,20 @@ export async function upsertBudget(db: Db, input: BudgetInput, now: Date = new D
   });
 }
 
+export function getBudgetForCategory(db: Db, categoryId: number): Promise<Budget | null> {
+  return db.first<Budget>('SELECT * FROM budgets WHERE category_id = ?', [categoryId]);
+}
+
+/** Spending categories that can take a budget and don't have one yet (for "New budget"). */
+export function categoriesWithoutBudget(db: Db): Promise<Category[]> {
+  return db.all<Category>(
+    `SELECT c.* FROM categories c
+     WHERE c.kind = 'expense' AND c.hidden = 0 AND c.archived_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM budgets b WHERE b.category_id = c.id)
+     ORDER BY c.sort_order, c.id`,
+  );
+}
+
 export async function deleteBudget(db: Db, budgetId: number): Promise<void> {
   await db.transaction((tx) => tx.run('DELETE FROM budgets WHERE id = ?', [budgetId]));
 }
@@ -193,6 +207,8 @@ export type Overview = {
   /** plan − spent (negative = over). Null when there are no budgets. */
   left: number | null;
   daysToGo: number;
+  /** 1-based day of the period (1 on the first day). */
+  dayOfPeriod: number;
   /** "About GH₵47 a day", whole cedis in pesewas; null when nothing is left or no budgets. */
   perDay: number | null;
   mood: Mood;
@@ -263,6 +279,7 @@ export async function budgetOverview(db: Db, now: Date = new Date()): Promise<Ov
       plan,
       left,
       daysToGo: toGo,
+      dayOfPeriod: daysElapsed(period, now),
       perDay: left == null ? null : perDayAllowance(left, toGo),
       mood: pebbleMood({
         hasBudgets,
