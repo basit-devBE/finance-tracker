@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppBar } from '@/components/AppBar';
@@ -70,7 +70,9 @@ export default function SmsSettingsScreen() {
     try {
       const result = await requestSmsPermission();
       if (result !== 'granted') {
-        setBlocked(result === 'blocked');
+        // Android 13+ may refuse sideloaded apps without showing a dialog at all, so offer the
+        // App info route whenever it's refused there, not only for "don't ask again".
+        setBlocked(result === 'blocked' || (Platform.OS === 'android' && Number(Platform.Version) >= 33));
         setNotice(
           result === 'blocked'
             ? 'Android is blocking the permission. Open App info, allow SMS, then come back.'
