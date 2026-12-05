@@ -214,6 +214,9 @@ export default function SmsSettingsScreen() {
             </Card>
             <Button label="Check for new messages" variant="soft" loading={busy} onPress={() => void checkNow()} />
             {__DEV__ ? (
+              <Button label="Test: message formats" variant="ghost" onPress={() => router.push('/settings/sms-formats')} />
+            ) : null}
+            {__DEV__ ? (
               <Button
                 label="Test: read the last 7 days"
                 variant="ghost"

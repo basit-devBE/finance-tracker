@@ -1,0 +1,97 @@
+import { useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AppBar } from '@/components/AppBar';
+import { AppText } from '@/components/AppText';
+import { Button } from '@/components/Button';
+import { smsAvailable, smsPermissionGranted } from '@/features/sms/sync';
+import { ALL_SENDERS, providerForSender } from '@/lib/smsSenders';
+import { groupTemplates, type TemplateGroup } from '@/lib/smsTemplate';
+import { colors, radius, space } from '@/theme/tokens';
+
+import { SmsReader } from '../../../modules/sms-reader';
+
+type Survey = { provider: string; total: number; groups: TemplateGroup[] }[];
+
+/**
+ * DEVELOPMENT ONLY (Phase 8a): the formats of the owner's MoMo messages, anonymised on the phone
+ * (names, numbers, amounts, IDs and links hidden), to build the parser from real formats.
+ */
+export default function SmsFormatsScreen() {
+  const [survey, setSurvey] = useState<Survey | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async () => {
+    if (!SmsReader || !smsAvailable) return setError('Needs the installed app build.');
+    if (!(await smsPermissionGranted())) return setError('Turn on SMS reading first (Settings → Read payment SMS).');
+    setBusy(true);
+    setError(null);
+    try {
+      await SmsReader.setAllowList(ALL_SENDERS);
+      const all = await SmsReader.readInbox(0, 10_000);
+      const byProvider = new Map<string, string[]>();
+      for (const m of all) {
+        const p = providerForSender(m.address) === 'mtn' ? 'MTN MoMo' : 'Telecel Cash';
+        byProvider.set(p, [...(byProvider.get(p) ?? []), m.body]);
+      }
+      const result: Survey = [...byProvider.entries()].map(([provider, bodies]) => ({
+        provider,
+        total: bodies.length,
+        groups: groupTemplates(bodies),
+      }));
+      setSurvey(result);
+      // Anonymised templates only, so they can be read from the dev server log.
+      for (const p of result) {
+        console.log(`[sms-formats] ${p.provider}: ${p.total} messages, ${p.groups.length} formats`);
+        p.groups.forEach((g, i) => console.log(`[sms-formats] ${p.provider} #${i + 1} ×${g.count}: ${g.template}`));
+      }
+    } catch (e) {
+      console.error('Format survey failed', e);
+      setError('Couldn’t read the messages. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <AppBar title="Message formats (test)" />
+      <ScrollView contentContainerStyle={styles.content}>
+        <AppText variant="label" muted>
+          Groups your MoMo messages by format. Names, phone numbers, amounts, IDs and links are replaced (NAME, PHONE, #,
+          ID, URL) on the phone before anything is shown or logged.
+        </AppText>
+        <Button label={survey ? 'Run again' : 'Survey my messages'} loading={busy} onPress={() => void run()} />
+        {error ? (
+          <AppText variant="label" color={colors.dangerText}>
+            {error}
+          </AppText>
+        ) : null}
+        {survey?.map((p) => (
+          <View key={p.provider} style={styles.group}>
+            <AppText variant="heading">
+              {p.provider}: {p.total} messages, {p.groups.length} formats
+            </AppText>
+            {p.groups.map((g, i) => (
+              <View key={i} style={styles.row}>
+                <AppText variant="caption">
+                  #{i + 1} · {g.count}×
+                </AppText>
+                <AppText variant="label">{g.template}</AppText>
+              </View>
+            ))}
+          </View>
+        ))}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.paper },
+  content: { paddingHorizontal: space[5], paddingBottom: space[10], gap: space[4] },
+  group: { gap: space[2] },
+  row: { gap: 2, padding: space[3], borderRadius: radius.md, backgroundColor: colors.canvas },
+});
