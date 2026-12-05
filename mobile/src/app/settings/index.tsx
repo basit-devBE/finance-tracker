@@ -78,6 +78,14 @@ export default function SettingsScreen() {
           />
         </Group>
 
+        <Group label="Payments">
+          <ListRow
+            title="Read payment SMS"
+            subtitle="MTN MoMo and Telecel Cash"
+            onPress={() => router.push('/settings/sms')}
+          />
+        </Group>
+
         <Group label="Budget">
           <ListRow title="Month starts on" value={ordinal(startDay)} onPress={() => router.push('/settings/start-day')} />
         </Group>
@@ -113,8 +121,6 @@ export default function SettingsScreen() {
         ) : null}
 
         <Group label="Coming in later updates">
-          <ListRow title="Read payment SMS" subtitle="MTN MoMo and Telecel Cash" />
-          <Divider />
           <ListRow title="Lock with fingerprint" />
           <Divider />
           <ListRow title="Back up to Google Drive" />

@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 
 import { DbProvider } from '@/db/DbProvider';
+import { SmsSync } from '@/features/sms/SmsSync';
 import { UndoToast } from '@/features/transactions/UndoToast';
 import { colors } from '@/theme/tokens';
 
@@ -58,6 +59,7 @@ export default function RootLayout() {
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/start-day" />
+        <Stack.Screen name="settings/sms" />
         <Stack.Screen name="account/[id]" />
         <Stack.Screen name="add" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="transaction/[id]" />
@@ -67,6 +69,7 @@ export default function RootLayout() {
         <Stack.Screen name="category/[id]" />
       </Stack>
       <UndoToast />
+      <SmsSync />
     </DbProvider>
   );
 }
