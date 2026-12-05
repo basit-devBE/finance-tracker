@@ -162,8 +162,12 @@ const NOT_MONEY: RegExp[] = [
   /bundle purchase request .* has been received/i, // pending; see below for the balance-bearing form
 ];
 
-/** No money words: promos, notices. */
-const looksLikePromo = (body: string) => !/\b(Transaction|Financial|Confirmed|balance)\b/i.test(body);
+/**
+ * Promos and notices: a real payment message always carries a transaction ID (6+ digits) or
+ * states a balance figure. Promos mention "wallet", "loan", "transaction" but never both.
+ */
+const looksLikePromo = (body: string) =>
+  !/\d{6,}/.test(body) && !/balance[^.]{0,40}?GHS\s*\d|balance[^.]{0,40}?\d[\d,]*(?:\.\d+)?\s*GHS/i.test(body);
 
 // ---------- MTN ----------
 
@@ -532,4 +536,26 @@ export function parseSms(provider: 'mtn' | 'telecel', body: string): SmsParseRes
   const r = provider === 'mtn' ? parseMtn(b) : parseTelecel(b);
   if (r.status === 'parsed' && r.amount <= 0) return { status: 'unrecognised' };
   return r;
+}
+
+/**
+ * Self-check for the parser: walking one wallet's messages in time order, each stated balance
+ * should equal the previous one ± this amount (and − fees on money out). Returns how many
+ * neighbouring pairs agree, and the indexes of the ones that don't. Gaps (a message missing,
+ * an overdraft draw) show up as mismatches too, so this is a health signal, not proof.
+ */
+export function balanceChain(items: { parsed: SmsParsed; at: number }[]): { checked: number; agree: number; mismatches: number[] } {
+  const withBal = items.map((x, i) => ({ ...x, i })).filter((x) => x.parsed.balanceAfter != null).sort((a, b) => a.at - b.at);
+  let checked = 0;
+  let agree = 0;
+  const mismatches: number[] = [];
+  for (let k = 1; k < withBal.length; k++) {
+    const prev = withBal[k - 1].parsed.balanceAfter!;
+    const p = withBal[k].parsed;
+    const change = p.direction === 'in' ? p.amount - p.fee : -(p.amount + p.fee + p.elevy);
+    checked++;
+    if (Math.abs(prev + change - p.balanceAfter!) <= 1) agree++;
+    else mismatches.push(withBal[k].i);
+  }
+  return { checked, agree, mismatches };
 }

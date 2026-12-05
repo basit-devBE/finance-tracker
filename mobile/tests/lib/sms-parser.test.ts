@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { parseSms, parseSmsDate, type SmsParsed } from '../../src/lib/smsParser.ts';
+import { balanceChain, parseSms, parseSmsDate, type SmsParsed } from '../../src/lib/smsParser.ts';
 
 /**
  * One example per real format from the owner's phone (Phase 8a survey), rebuilt with made-up
@@ -77,6 +77,10 @@ describe('MTN MoMo', () => {
       'Your repayment of 30 GHS for loan id 123456 to XTRACASH has been successfully completed 2026-12-04 12:00:00.',
       'You have used 20 GHS on FRI:12345678/MM with access fee 1 GHS on 2026-12-04 12:00:00 from MoMo Boost. Your available overdraft balance is 80 GHS. Financial transaction id: 1234567.',
       "Y'ello loan repayment status is PENDING.",
+      'Have you settled your MoMo Loan? Repay today to unlock higher limits and fresh loans. Dial *170#, choose 5 - Loans.',
+      'Dear Customer! Payday is still a few days away. MoMo Boost puts an instant advance in your wallet. Open the MoMo App > Advance. T&Cs apply.',
+      "Dear Customer, in line with BoG's agenda, MoMo limits have been reviewed. To view your wallet limits please click here: https://x.y",
+      'Dear Customer, you have not performed any MoMo transaction within the last 3 months. You are encouraged to deposit, receive or transfer funds.',
     ]) {
       assert.equal(parseSms('mtn', body).status, 'not_money', body);
     }
@@ -140,4 +144,15 @@ test('dates: dashes, slashes (day first), ISO, AM/PM; nonsense is null', () => {
 
 test('an unknown money-looking message is unrecognised (shown in Review to add by hand)', () => {
   assert.equal(parseSms('mtn', 'Your MoMo transaction of GHS 5.00 was reversed. Financial Transaction Id: 123456789.').status, 'unrecognised');
+});
+
+test('balance chain: consecutive balances agree when amounts and fees are read right', () => {
+  const msg = (body: string, at: number) => ({ parsed: ok('mtn', body), at });
+  const chain = balanceChain([
+    msg('Payment received for GHS 100.00 from YAW BOATENG Current Balance: GHS 100.00 . Available Balance: GHS 100.00. Reference: 1. Transaction ID: 10000000001. TRANSACTION FEE: 0.00', 1),
+    msg('Payment made for GHS 50.00 to AMA OWUSU Current Balance: GHS 49.25 . Available Balance: GHS 49.25. Reference: 1. Transaction ID: 10000000002. Fee charged: GHS 0.50 Tax charged: 0.25.', 2),
+    msg('Cash Out made for GHS 40.00 to KOFI ENTERPRISE. Current Balance: GHS 8.85 Financial Transaction Id: 10000000003. Fee charged: GHS 0.40.', 3),
+    msg('Payment made for GHS 5.00 to AMA OWUSU Current Balance: GHS 1.00 . Available Balance: GHS 1.00. Reference: 1. Transaction ID: 10000000004. Fee charged: GHS 0.00 Tax charged: 0.', 4), // a gap
+  ]);
+  assert.deepEqual([chain.checked, chain.agree, chain.mismatches], [3, 2, [3]]);
 });
