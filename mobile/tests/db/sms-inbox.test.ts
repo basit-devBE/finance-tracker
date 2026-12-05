@@ -31,8 +31,9 @@ beforeEach(async () => {
 
 const mtnPaid = (amount: number, balance: number, id: string, to = 'AKOSUA MENSAH') =>
   `Payment made for GHS ${amount.toFixed(2)} to ${to} Current Balance: GHS ${balance.toFixed(2)} . Available Balance: GHS ${balance.toFixed(2)}. Reference: lunch. Transaction ID: ${id}. Fee charged: GHS 0.50 Tax charged: 0.`;
+// Saved as soon as it arrived (like the live receiver).
 const save = (address: string, body: string, date: number, simSlot: number | null = null) =>
-  saveCapturedSms(db, [{ address, body, date, simSlot }]);
+  saveCapturedSms(db, [{ address, body, date, simSlot }], date + 1000);
 
 describe('which account (spec §3.9 step 2)', () => {
   test('by SIM; by balance when the SIM is unknown; ask when it can’t tell', async () => {
@@ -116,7 +117,8 @@ describe('Review actions', () => {
     await save('MobileMoney', mtnPaid(20, 79.5, '30000000040'), at(2026, 12, 2, 13, 5), 0);
     const [item] = (await loadInbox(db)).items;
     assert.deepEqual(item.match, { id: manual.id, label: 'Lunch' });
-    await sameAsExisting(db, item.sms.id, manual.id, 'out');
+    await sameAsExisting(db, item.sms.id, manual.id, 'out', item.fee, item.elevy);
+    await assert.rejects(sameAsExisting(db, item.sms.id, manual.id, 'out', 0, 0)); // a second tap does nothing
     const t = await getTransaction(db, manual.id);
     assert.deepEqual([t?.occurred_at, t?.fee], [at(2026, 12, 2, 13, 5), c(0.5)]);
     assert.equal((await loadInbox(db)).items.length, 0);
@@ -171,7 +173,7 @@ describe('balance check and auto-add', () => {
 
   test('auto-add: only new, decided messages; transfers, matches and old ones still go to Review', async () => {
     await setSetting(db, 'sms_auto_add', '1');
-    await setSetting(db, 'sms_enabled_at', String(at(2026, 12, 2, 0)));
+    await setSetting(db, 'sms_auto_add_at', String(at(2026, 12, 2, 0)));
     await save('MobileMoney', mtnPaid(20, 79.5, '40000000010'), at(2026, 12, 1, 10), 0); // before SMS was on
     await save('MobileMoney', mtnPaid(10, 69, '40000000011'), at(2026, 12, 2, 10), 0); // auto
     await save(
@@ -179,9 +181,77 @@ describe('balance check and auto-add', () => {
       '0000015555140010 Confirmed. GHS50.00 sent to 0241234567 - KWAME ASANTE on MTN MOBILE MONEY on 2026-12-02 at 11:00:00. Your Telecel Cash balance is GHS250.00. You were charged GHS0.00. Your E-levy charge is GHS0.00.',
       at(2026, 12, 2, 11),
     ); // a transfer to yourself: Review
+    // Found by a catch-up scan days later: Review, even though it's after the switch.
+    await saveCapturedSms(db, [{ address: 'MobileMoney', body: mtnPaid(3, 66, '40000000012'), date: at(2026, 12, 3, 10), simSlot: 0 }], at(2026, 12, 6, 10));
+    const { autoAddFromInbox } = await import('../../src/db/smsInbox.ts');
+    assert.equal(await autoAddFromInbox(db), 1);
     const { items } = await loadInbox(db);
-    assert.deepEqual(items.map((i) => i.sms.provider_txn_id).sort(), ['0000015555140010', '40000000010']);
+    assert.deepEqual(items.map((i) => i.sms.provider_txn_id).sort(), ['0000015555140010', '40000000010', '40000000012']);
     const auto = await db.first<{ review_status: string }>("SELECT review_status FROM sms_messages WHERE provider_txn_id = '40000000011'");
     assert.equal(auto?.review_status, 'added');
+  });
+});
+
+describe('QA round: nothing lost, nothing counted twice', () => {
+  test('a payment of the same amount as a transfer is never linked to it (asked instead)', async () => {
+    // MTN → Telecel transfer of 50, recorded from Telecel's "received" SMS.
+    await save(
+      'T-CASH',
+      '0000015555140020 Confirmed. You have received GHS50.00 from MTN MOBILE MONEY with transaction reference: Transfer From: KWAME ASANTE on 2026-12-02 at 09:00:00. Your Telecel Cash balance is GHS350.00. Ref: 1.',
+      at(2026, 12, 2, 9),
+    );
+    let [item] = (await loadInbox(db)).items;
+    // Two MTN wallets: "from Kwame Asante on MTN" could be either, so it isn't guessed.
+    assert.equal(item.suggestion.kind, 'income');
+    await addFromSms(db, item.sms.id, { accountId: telecel, kind: 'transfer', categoryId: null, otherAccountId: mtn, fee: 0, elevy: 0 });
+    // Same day, MTN pays KFC 50: must stay in Review (a possible match at most), not vanish.
+    await save('MobileMoney', mtnPaid(50, 49.5, '50000000001', 'KFC OSU'), at(2026, 12, 2, 13), 0);
+    [item] = (await loadInbox(db)).items;
+    assert.equal(item.sms.counterparty, 'KFC Osu');
+    assert.notEqual(item.match, null); // offered as "Same one?", the user decides
+    assert.equal((await db.first<{ review_status: string }>("SELECT review_status FROM sms_messages WHERE provider_txn_id = '50000000001'"))?.review_status, 'pending');
+  });
+
+  test('the other half links across midnight', async () => {
+    await createTransaction(db, { kind: 'transfer', amount: c(30), accountId: telecel, toAccountId: mtn, occurredAt: at(2026, 12, 3, 0, 1) });
+    await save(
+      'T-CASH',
+      '0000015555140021 Confirmed. GHS30.00 sent to 0241234567 - KWAME ASANTE on MTN MOBILE MONEY on 2026-12-02 at 23:59:00. Your Telecel Cash balance is GHS270.00. You were charged GHS0.00. Your E-levy charge is GHS0.00.',
+      at(2026, 12, 2, 23, 59),
+    );
+    assert.equal((await loadInbox(db)).items.length, 0);
+    assert.equal((await db.first<{ review_status: string }>('SELECT review_status FROM sms_messages'))?.review_status, 'matched');
+  });
+
+  test('no balance fix while an earlier message still waits in Review', async () => {
+    const { balanceCheck } = await import('../../src/db/smsInbox.ts');
+    await db.run('UPDATE accounts SET sim_slot = NULL WHERE id IN (?, ?)', [mtn, mtn2]);
+    await save('MobileMoney', mtnPaid(20, 5, '50000000010'), at(2026, 12, 2, 10), null); // fits neither: waits
+    await save('MobileMoney', mtnPaid(10, 89.5, '50000000011'), at(2026, 12, 2, 11), null); // fits MTN MoMo
+    const inbox = await loadInbox(db);
+    const second = inbox.items.find((x) => x.sms.provider_txn_id === '50000000011')!;
+    assert.equal(second.accountId, mtn);
+    await addFromSms(db, second.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: second.fee, elevy: 0 });
+    assert.equal(await balanceCheck(db, mtn), null);
+  });
+
+  test('picking the wallet re-runs the checks; old unplaceable messages stay out of Review', async () => {
+    const { evaluateForAccount } = await import('../../src/db/smsInbox.ts');
+    await db.run('UPDATE accounts SET sim_slot = NULL WHERE id IN (?, ?)', [mtn, mtn2]);
+    await save('MobileMoney', mtnPaid(20, 5, '50000000020'), at(2026, 11, 20, 10), null); // before both wallets
+    const manual = await createTransaction(db, { kind: 'expense', amount: c(7), accountId: mtn2, categoryId: food, occurredAt: at(2026, 12, 2, 9) });
+    await save('MobileMoney', mtnPaid(7, 1, '50000000021'), at(2026, 12, 2, 10), null);
+    const { items } = await loadInbox(db);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].accountId, null);
+    const r = await evaluateForAccount(db, items[0].sms.id, mtn2);
+    assert.ok(r && r !== 'linked');
+    assert.equal(r.match?.id, manual.id);
+  });
+
+  test('overlapping inbox runs share one run', async () => {
+    await save('MobileMoney', mtnPaid(20, 79.5, '50000000030'), at(2026, 12, 2, 10), 0);
+    const [a, b] = await Promise.all([loadInbox(db), loadInbox(db)]);
+    assert.equal(a, b);
   });
 });

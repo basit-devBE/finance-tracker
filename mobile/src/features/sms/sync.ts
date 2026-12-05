@@ -2,7 +2,7 @@ import { PermissionsAndroid, Platform } from 'react-native';
 
 import type { Db } from '@/db/db';
 import { reparseOldSms, saveCapturedSms, type CapturedSms } from '@/db/sms';
-import { loadInbox } from '@/db/smsInbox';
+import { autoAddFromInbox, loadInbox } from '@/db/smsInbox';
 import { getSetting, setSetting } from '@/db/settings';
 import { ALL_SENDERS } from '@/lib/smsSenders';
 import { SmsReader } from '../../../modules/sms-reader';
@@ -115,7 +115,11 @@ export function syncSms(db: Db): Promise<number> {
       const newest = inbox.length >= SCAN_LIMIT ? Math.max(...inbox.map((m) => m.date)) : startedAt;
       await setSetting(db, 'sms_last_scan_at', String(Math.round(newest)));
       // Run the inbox's automatic steps now (link transfer halves, auto-add if it's on).
-      if (added || reread) await loadInbox(db);
+      if (added || reread) {
+        await loadInbox(db);
+        const auto = await autoAddFromInbox(db);
+        if (__DEV__ && auto) console.log(`[sms] auto-added ${auto}`);
+      }
       return added;
     } catch (e) {
       console.error('SMS sync failed', e);
