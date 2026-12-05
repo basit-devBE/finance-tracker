@@ -137,6 +137,7 @@ export default function HomeScreen() {
             {whole}.{pesewas}
           </AppText>
         </View>
+        {data && data.overview.income > 0 ? <MoneyIn income={data.overview.income} spent={data.overview.spent} /> : null}
       </View>
 
       {data && !hasTransactions ? (
@@ -261,6 +262,29 @@ export default function HomeScreen() {
   );
 }
 
+/** "↙ In GH₵2,500.00 · Kept GH₵2,400.50" under the spent total, once money has come in this month. */
+function MoneyIn({ income, spent }: { income: number; spent: number }) {
+  const kept = income - spent;
+  return (
+    <View
+      style={styles.inRow}
+      accessible
+      accessibilityLabel={`Received ${formatCedis(income)} this month. ${kept < 0 ? `Spent ${formatCedis(-kept)} more than came in` : `Kept ${formatCedis(kept)}`}.`}>
+      <View style={styles.inPill}>
+        <AppText variant="label" color={colors.positive}>
+          ↙ In {formatCedis(income)}
+        </AppText>
+      </View>
+      <AppText variant="label" muted>
+        ·
+      </AppText>
+      <AppText variant="label" color={kept < 0 ? colors.dangerText : colors.muted}>
+        {kept < 0 ? `Over by ${formatCedis(-kept)}` : `Kept ${formatCedis(kept)}`}
+      </AppText>
+    </View>
+  );
+}
+
 function Step({
   n,
   done,
@@ -323,6 +347,8 @@ const styles = StyleSheet.create({
     gap: space[3],
     marginTop: space[2],
   },
+  inRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space[2], marginTop: space[2] },
+  inPill: { paddingHorizontal: space[3], paddingVertical: space[1], borderRadius: radius.full, backgroundColor: palette.mint.tint },
   amountRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
