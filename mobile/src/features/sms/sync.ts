@@ -75,8 +75,14 @@ export function syncSms(db: Db): Promise<number> {
     await null; // always async, so `running` is set before the body can finish
     try {
       if (!smsAvailable || !SmsReader) return 0;
-      if ((await getSetting(db, 'sms_enabled')) !== '1') return 0;
-      if (!(await smsPermissionGranted())) return 0;
+      if ((await getSetting(db, 'sms_enabled')) !== '1') {
+        if (__DEV__) console.log('[sms] sync skipped: SMS reading is off');
+        return 0;
+      }
+      if (!(await smsPermissionGranted())) {
+        if (__DEV__) console.log('[sms] sync skipped: SMS permission not granted');
+        return 0;
+      }
       await SmsReader.setAllowList(ALL_SENDERS);
 
       const last = Number(await getSetting(db, 'sms_last_scan_at'));
@@ -92,6 +98,15 @@ export function syncSms(db: Db): Promise<number> {
       const added = await saveCapturedSms(db, messages);
       // Only now drop them from the native queue: if saving failed they're still there.
       await SmsReader.ackQueue(queued.length);
+      if (__DEV__) {
+        // Counts and SIMs only: message text never goes to logs.
+        const perSim = messages.reduce<Record<string, number>>((acc, m) => {
+          const k = m.simSlot == null ? 'unknown' : `SIM ${m.simSlot + 1}`;
+          acc[k] = (acc[k] ?? 0) + 1;
+          return acc;
+        }, {});
+        console.log(`[sms] sync: queued ${queued.length}, inbox ${inbox.length}, new ${added}, from ${new Date(since).toISOString()}`, perSim);
+      }
       // A full page means there may be more: continue from the newest one next time.
       const newest = inbox.length >= SCAN_LIMIT ? Math.max(...inbox.map((m) => m.date)) : startedAt;
       await setSetting(db, 'sms_last_scan_at', String(Math.round(newest)));

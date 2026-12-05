@@ -5,12 +5,14 @@ import type { Provider } from '../db/types.ts';
  * SMS is dropped by the native receiver before it reaches the app. Compared after normalising
  * (lower case, letters and digits only), so "T-CASH" and "TCash" match.
  *
- * To be confirmed on the owner's phone in Phase 7 (Settings → Read payment SMS lists the
- * business senders it finds).
+ * Confirmed on the owner's phone (Phase 7, Settings → Read payment SMS → senders):
+ * MTN MoMo texts come from "MobileMoney"; Telecel Cash from "T-CASH" (older ones "T Cash",
+ * which normalises to the same). "MTN", "MTNGhana", "Telecel", "Telecel-FBB" are promos and
+ * network notices and stay ignored.
  */
 export const SMS_SENDERS: Record<'mtn' | 'telecel', string[]> = {
-  mtn: ['MobileMoney', 'MTN MoMo', 'MTNMoMo'],
-  telecel: ['T-CASH', 'TCASH', 'Telecel Cash', 'TelecelCash', 'TCash'],
+  mtn: ['MobileMoney'],
+  telecel: ['T-CASH'],
 };
 
 export const normalizeSender = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
