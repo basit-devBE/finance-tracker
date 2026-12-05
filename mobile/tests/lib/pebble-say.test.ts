@@ -28,7 +28,7 @@ test('over, worried, fresh month, no budgets', () => {
   assert.equal(say({ dayOfPeriod: 2, spent: 0, left: c(2800) }), 'A fresh month. GH₵2,800.00 to plan with.');
   assert.equal(say({ hasBudgets: false, left: null }), 'Hi! Set a monthly budget and I’ll keep an eye on how it’s going.');
   assert.equal(say({ hasBudgets: false, hasTransactions: false, left: null }), 'Hi! I’m all set. Tap Add to record your first expense.');
-  assert.equal(say({ daysToGo: 1 }), 'You’re on track. GH₵613.60 left for today and tomorrow.');
+  assert.equal(say({ daysToGo: 1 }), 'You’re on track. GH₵613.60 left until the month ends.');
 });
 
 test('over tip names the two biggest overspends', () => {

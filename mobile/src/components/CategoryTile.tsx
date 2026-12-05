@@ -11,7 +11,7 @@ export function CategoryTile({ emoji, color, size = 40 }: { emoji: string; color
       style={[styles.tile, { width: size, height: size, borderRadius: size * 0.3, backgroundColor: tint }]}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden>
-      <AppText style={{ fontSize: size * 0.45, lineHeight: size * 0.6 }}>{emoji}</AppText>
+      <AppText maxFontSizeMultiplier={1} style={{ fontSize: size * 0.45, lineHeight: size * 0.6 }}>{emoji}</AppText>
     </View>
   );
 }

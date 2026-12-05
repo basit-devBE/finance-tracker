@@ -21,6 +21,7 @@ import { useDb } from '@/db/DbProvider';
 import { listTransactions, type ListedTransaction } from '@/db/transactions';
 import type { Account } from '@/db/types';
 import { usePendingDelete } from '@/features/transactions/usePendingDelete';
+import { budgetStatus } from '@/lib/budget';
 import { formatCedis, formatCedisShort } from '@/lib/money';
 import { overTip, pebbleSay } from '@/lib/pebbleSay';
 import { periodName, type Period } from '@/lib/period';
@@ -36,6 +37,9 @@ type HomeData = {
 };
 
 /** Name of the month after this period, for "January is a fresh start". */
+/** Home's overall bar: honey at 80% of the plan, coral past it (spec §3.6). */
+const PLAN_WARN_PCT = 80;
+
 function nextMonthName(p: Period) {
   const e = p.end;
   return periodName({ start: e, end: new Date(e.getFullYear(), e.getMonth() + 1, e.getDate()) });
@@ -89,12 +93,16 @@ export default function HomeScreen() {
     // `pending`: refresh once a delete finishes (totals and balances change).
   }, [db, focusTick, pending]);
 
+  // Leave out an entry waiting on its Undo, so deleting the only one updates straight away.
+  const visible = (data?.recent ?? []).filter((t) => t.id !== pending?.id);
+  const recent = visible.slice(0, 5);
+  const hasTransactions = visible.length > 0;
   const overview = data?.overview;
   const said = data
     ? pebbleSay({
         mood: data.overview.mood,
         hasBudgets: data.overview.hasBudgets,
-        hasTransactions: data.recent.length > 0,
+        hasTransactions,
         dayOfPeriod: data.overview.dayOfPeriod,
         daysToGo: data.overview.daysToGo,
         spent: data.overview.spent,
@@ -104,9 +112,9 @@ export default function HomeScreen() {
         lines: data.overview.lines,
       })
     : null;
-  const tip = overview ? overTip(overview.lines, nextMonthName(overview.period)) : null;
-  const recent = (data?.recent ?? []).filter((t) => t.id !== pending?.id).slice(0, 5);
-  const hasTransactions = (data?.recent.length ?? 0) > 0;
+  // Only when the whole plan is used up (mockup home-over); single overs show on Budgets.
+  const tip = overview?.mood === 'over' ? overTip(overview.lines, nextMonthName(overview.period)) : null;
+
 
   const now = new Date();
   const month = data?.overview.periodName ?? now.toLocaleString('en-GB', { month: 'long' });
@@ -181,7 +189,7 @@ export default function HomeScreen() {
           <View style={styles.plan}>
             <Progress
               value={overview.plan > 0 ? overview.spent / overview.plan : 1}
-              status={overview.mood === 'over' ? 'over' : overview.mood === 'worried' ? 'warning' : 'ok'}
+              status={budgetStatus(overview.spent, overview.plan, PLAN_WARN_PCT)}
               height={12}
             />
             <View style={styles.pills}>
@@ -240,12 +248,16 @@ export default function HomeScreen() {
               <Step n={2} title="Add your first expense" subtitle="Or income, or a transfer" onPress={() => router.push('/add')} />
             )}
             <Divider />
-            <Step
-              n={3}
-              title="Set a monthly budget"
-              subtitle="Pebble keeps an eye on it for you"
-              onPress={() => router.push('/budget/new')}
-            />
+            {overview?.hasBudgets ? (
+              <Step done title="Set a monthly budget" subtitle="Done. Pebble is keeping an eye on it" />
+            ) : (
+              <Step
+                n={3}
+                title="Set a monthly budget"
+                subtitle="Pebble keeps an eye on it for you"
+                onPress={() => router.push('/budget/new')}
+              />
+            )}
           </Card>
         </View>
       ) : null}

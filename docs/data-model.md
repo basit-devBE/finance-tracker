@@ -70,6 +70,7 @@ System categories can be renamed and recoloured, but not archived or deleted:
 
 Seeded on first launch:
 - **Expense:** Food 🍗 honey · Transport 🚌 sky · Airtime & data 📶 lime · Bills 💡 coral · Sending ↗️ violet · Fun 🎉 violet · Fees & charges 🧾 sky · Shopping 🛍️ honey · Health ❤️ coral
+- **Names are unique** (ignoring case) among active, visible categories of the same kind. An archived category's name can be reused.
 - **Income:** Salary 💼 mint · Received ↙️ mint · Gift 🎁 honey · Other income ✨ violet
 - **Hidden:** the two adjustment categories
 
@@ -241,6 +242,8 @@ status    = over     if spent > limit
 - Spending added to a closed period after the grace window doesn't change carry already fixed.
 - Overspending is never carried.
 - Bar colours: ok = mint · warning = honey · over = coral.
+- **Home's overall bar** uses the same colours for Spent vs Plan: honey from 80% of the plan, coral past it. (Pebble's mood is separate; it also weighs pace.)
+- **Over-budget tip** on Home shows only when the whole plan is used up (mood `over`). Single budgets that are over show on the Budgets tab.
 - **Plan** = Σ limit(p) over all budgets. **Left** = Plan − total Spent (§3.5). Unbudgeted spending uses up the plan too.
 - **Days to go** = whole days after today until the period ends ("Last day" on the final day).
 - **Per day** = floor(Left ÷ max(days to go, 1)) in whole cedis, shown only if Left > 0.

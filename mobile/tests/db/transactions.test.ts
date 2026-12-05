@@ -3,7 +3,7 @@ import { beforeEach, describe, test } from 'node:test';
 
 import { createAccount, removeAccount, updateAccount } from '../../src/db/accounts.ts';
 import { accountBalance, allBalances } from '../../src/db/balances.ts';
-import { createCategory, getSystemCategory, listCategories, removeCategory } from '../../src/db/categories.ts';
+import { createCategory, getSystemCategory, listCategories, removeCategory, updateCategory } from '../../src/db/categories.ts';
 import { createQueue, type Db } from '../../src/db/db.ts';
 import {
   createTransaction,
@@ -357,4 +357,17 @@ describe('Add screen helpers', () => {
     assert.deepEqual(days.map((d) => [d.title, d.net, d.data.length]), [['Today', -c(77), 2], ['Yesterday', -c(5), 1]]);
     assert.equal(days[0].data[0].id, lunch.id);
   });
+});
+
+test('category names are unique per kind, ignoring case', async () => {
+  const dup = (e: unknown) => e instanceof DataError && e.code === 'duplicate_name';
+  await assert.rejects(createCategory(db, { name: ' food ', emoji: '🍗', color: 'honey', kind: 'expense' }), dup);
+  const church = await createCategory(db, { name: 'Church', emoji: '⛪', color: 'honey', kind: 'expense' });
+  await assert.rejects(updateCategory(db, church.id, { name: 'FUN' }), dup);
+  await updateCategory(db, church.id, { name: 'church' }); // its own name, new case: fine
+  // Same name under the other kind is fine; so is reusing an archived category's name.
+  await createCategory(db, { name: 'Church', emoji: '⛪', color: 'honey', kind: 'income' });
+  await expense({ categoryId: church.id });
+  assert.equal(await removeCategory(db, church.id), 'archived');
+  await createCategory(db, { name: 'Church', emoji: '⛪', color: 'honey', kind: 'expense' });
 });
