@@ -1,6 +1,7 @@
 import { PARSER_VERSION, parseSms } from '../lib/smsParser.ts';
 import { providerForSender, smsFingerprint } from '../lib/smsSenders.ts';
 import type { BindValue, Db } from './db.ts';
+import { markInboxChanged } from './smsInbox.ts';
 
 /** A message as captured from the phone (live receiver or inbox scan). */
 export type CapturedSms = { address: string; body: string; date: number; simSlot?: number | null };
@@ -75,6 +76,7 @@ export async function saveCapturedSms(db: Db, messages: CapturedSms[], now: numb
       );
       added += changes;
     }
+    if (added) markInboxChanged();
     return added;
   });
 }

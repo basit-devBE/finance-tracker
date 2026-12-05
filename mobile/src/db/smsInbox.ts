@@ -258,21 +258,32 @@ type Evaluated = { kind: 'item'; item: InboxItem } | { kind: 'linked' };
  * Everything Review needs for one message on a given account (or none yet). Links it
  * automatically only when it's clearly the other half of your own transfer (step 3).
  */
-async function evaluate(db: Db, ctx: Context, sms: SmsRow, parsed: SmsParsed, accountId: number | null, candidates: Account[]): Promise<Evaluated> {
+async function evaluate(
+  db: Db,
+  ctx: Context,
+  sms: SmsRow,
+  parsed: SmsParsed,
+  accountId: number | null,
+  candidates: Account[],
+  autoLink = true,
+): Promise<Evaluated> {
   let selfOther: number | null = null;
   let fee = sms.fee ?? 0;
   let match: InboxItem['match'] = null;
   if (accountId != null) {
     selfOther = ownCounterparty(sms, ctx, accountId);
     fee = await workedOutFee(db, sms, parsed, accountId);
+    let half: Transaction | null = null;
     if (selfOther != null) {
-      const half = await otherHalf(db, sms, accountId, selfOther);
-      if (half) {
+      half = await otherHalf(db, sms, accountId, selfOther);
+      if (half && autoLink) {
         const linked = await linkSmsToTransaction(db, sms.id, half.id, sms.direction === 'out' ? fee : 0, sms.elevy ?? 0);
         if (linked) return { kind: 'linked' };
       }
     }
-    const m = await possibleMatch(db, sms, accountId);
+    // When not linking by itself (a wallet the user just picked), the transfer half is offered
+    // as "Same one?" so a mistaken tap can't link anything.
+    const m = half ? { ...half, category_name: null } : await possibleMatch(db, sms, accountId);
     if (m) {
       match = {
         id: m.id,
@@ -303,21 +314,27 @@ async function evaluate(db: Db, ctx: Context, sms: SmsRow, parsed: SmsParsed, ac
  * Review: the user picked the wallet for a message the app couldn't place. Re-run the
  * account-specific checks (transfer halves, matches, hidden fee) for that wallet.
  */
-export async function evaluateForAccount(db: Db, smsId: number, accountId: number): Promise<InboxItem | 'linked' | null> {
+export async function evaluateForAccount(db: Db, smsId: number, accountId: number): Promise<InboxItem | null> {
   const ctx = await loadContext(db);
   const sms = await db.first<SmsRow>("SELECT * FROM sms_messages WHERE id = ? AND review_status = 'pending'", [smsId]);
   if (!sms) return null;
   const parsed = reparse(sms);
   if (!parsed) return null;
   const candidates = ctx.accounts.filter((a) => a.kind === 'momo' && a.provider === sms.provider);
-  const r = await evaluate(db, ctx, sms, parsed, accountId, candidates);
-  return r.kind === 'linked' ? 'linked' : r.item;
+  const r = await evaluate(db, ctx, sms, parsed, accountId, candidates, false);
+  return r.kind === 'item' ? r.item : null;
 }
 
 // ---------- the inbox ----------
 
 type InboxResult = { items: InboxItem[]; unreadable: Unreadable[]; noAccount: number };
-let running: Promise<InboxResult> | null = null;
+
+/** Bumped on every change that affects the inbox (new message, add, link, ignore). */
+let writeSeq = 0;
+export function markInboxChanged() {
+  writeSeq++;
+}
+let running: { p: Promise<InboxResult>; seq: number } | null = null;
 
 /**
  * Run the automatic steps over waiting messages, then return what Review should show.
@@ -326,10 +343,19 @@ let running: Promise<InboxResult> | null = null;
  * One run at a time: overlapping calls (Review focus, a sync) share it.
  */
 export function loadInbox(db: Db): Promise<InboxResult> {
-  running ??= runInbox(db).finally(() => {
-    running = null;
-  });
-  return running;
+  // Join a run that started after the last change; otherwise start a fresh one after it, so a
+  // caller never gets results from before a write it made (or saw).
+  if (running && running.seq === writeSeq) return running.p;
+  const seq = writeSeq;
+  const before = running?.p ?? Promise.resolve();
+  const p: Promise<InboxResult> = before
+    .catch(() => undefined)
+    .then(() => runInbox(db))
+    .finally(() => {
+      if (running?.p === p) running = null;
+    });
+  running = { p, seq };
+  return p;
 }
 
 async function runInbox(db: Db): Promise<InboxResult> {
@@ -410,6 +436,7 @@ async function linkSmsToTransaction(db: Db, smsId: number, transactionId: number
       [transactionId, smsId],
     );
     if (!changes) return false;
+    markInboxChanged();
     const patch: Parameters<typeof updateTransaction>[2] = {};
     if (t.source === 'manual' && sms.occurred_at != null) patch.occurredAt = sms.occurred_at;
     if (t.fees === 0 && (fee > 0 || elevy > 0)) {
@@ -460,6 +487,7 @@ export async function addFromSms(db: Db, smsId: number, choice: AddChoice): Prom
       elevy: transfer && !out ? 0 : choice.elevy,
     });
     await tx.run("UPDATE sms_messages SET review_status = 'added', transaction_id = ? WHERE id = ?", [created.id, smsId]);
+    markInboxChanged();
     if (transfer && choice.otherAccountId != null) {
       for (const key of counterpartyKeys(sms)) {
         await tx.run(
@@ -474,6 +502,7 @@ export async function addFromSms(db: Db, smsId: number, choice: AddChoice): Prom
 }
 
 export async function ignoreSms(db: Db, smsId: number): Promise<void> {
+  markInboxChanged();
   await db.transaction((tx) =>
     tx.run("UPDATE sms_messages SET review_status = 'ignored' WHERE id = ? AND review_status IN ('pending', 'no_account')", [smsId]),
   );
@@ -505,11 +534,14 @@ export async function balanceCheck(db: Db, accountId: number): Promise<BalanceCh
   // Messages still waiting in Review aren't in the balance yet (spec §3.10): don't compare (or
   // offer a fix) while any on this wallet's network is dated at or before the checked one.
   if (account.provider) {
+    // Only messages this wallet could own: same network, waiting, on its SIM (or SIM unknown),
+    // and dated after it was added. A line the user doesn't track (no_account) never blocks it.
     const waiting = await db.first<{ n: number }>(
       `SELECT COUNT(*) AS n FROM sms_messages
-       WHERE provider = ? AND review_status IN ('pending', 'no_account') AND parse_status = 'parsed'
-         AND COALESCE(occurred_at, received_at) <= ?`,
-      [account.provider, row.at],
+       WHERE provider = ? AND review_status = 'pending' AND parse_status = 'parsed'
+         AND (sim_slot IS NULL OR ? IS NULL OR sim_slot = ?)
+         AND COALESCE(occurred_at, received_at) >= ? AND COALESCE(occurred_at, received_at) <= ?`,
+      [account.provider, account.sim_slot, account.sim_slot, account.opening_at, row.at],
     );
     if ((waiting?.n ?? 0) > 0) return null;
   }

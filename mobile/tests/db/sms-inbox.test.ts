@@ -245,13 +245,46 @@ describe('QA round: nothing lost, nothing counted twice', () => {
     assert.equal(items.length, 1);
     assert.equal(items[0].accountId, null);
     const r = await evaluateForAccount(db, items[0].sms.id, mtn2);
-    assert.ok(r && r !== 'linked');
-    assert.equal(r.match?.id, manual.id);
+    assert.equal(r?.match?.id, manual.id);
   });
 
   test('overlapping inbox runs share one run', async () => {
     await save('MobileMoney', mtnPaid(20, 79.5, '50000000030'), at(2026, 12, 2, 10), 0);
     const [a, b] = await Promise.all([loadInbox(db), loadInbox(db)]);
     assert.equal(a, b);
+  });
+});
+
+describe('QA second pass', () => {
+  test('picking a wallet never links by itself: a transfer half is offered as "Same one?"', async () => {
+    const { evaluateForAccount } = await import('../../src/db/smsInbox.ts');
+    await db.run('UPDATE accounts SET sim_slot = NULL WHERE id IN (?, ?)', [mtn, mtn2]);
+    const tr = await createTransaction(db, { kind: 'transfer', amount: c(30), accountId: telecel, toAccountId: mtn2, occurredAt: at(2026, 12, 2, 9) });
+    await db.run('INSERT INTO counterparty_accounts (counterparty_key, account_id) VALUES (?, ?)', ['kofi boateng', telecel]);
+    await save('MobileMoney', 'Payment received for GHS 30.00 from KOFI BOATENG Current Balance: GHS 1.00 . Available Balance: GHS 1.00. Reference: 1. Transaction ID: 60000000001. TRANSACTION FEE: 0.00', at(2026, 12, 2, 9, 1), null);
+    const [item] = (await loadInbox(db)).items;
+    assert.equal(item.accountId, null);
+    const r = await evaluateForAccount(db, item.sms.id, mtn2);
+    assert.equal(r?.match?.id, tr.id);
+    assert.equal((await db.first<{ review_status: string }>('SELECT review_status FROM sms_messages'))?.review_status, 'pending');
+  });
+
+  test('an untracked line on another SIM never blocks the balance check', async () => {
+    const { balanceCheck } = await import('../../src/db/smsInbox.ts');
+    await db.run('UPDATE accounts SET archived_at = 1 WHERE id = ?', [mtn2]);
+    await save('MobileMoney', mtnPaid(5, 1, '60000000010'), at(2026, 12, 2, 9), 1); // SIM 2: no wallet
+    await save('MobileMoney', mtnPaid(20, 60, '60000000011'), at(2026, 12, 2, 10), 0);
+    const item = (await loadInbox(db)).items[0];
+    await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: item.fee, elevy: 0 });
+    assert.equal((await balanceCheck(db, mtn))?.diff, c(60) - c(79.5));
+  });
+
+  test('an inbox run started before a change never answers a caller after it', async () => {
+    await save('MobileMoney', mtnPaid(20, 79.5, '60000000020'), at(2026, 12, 2, 10), 0);
+    const first = loadInbox(db);
+    await save('MobileMoney', mtnPaid(10, 69, '60000000021'), at(2026, 12, 2, 11), 0); // a new message meanwhile
+    const second = loadInbox(db);
+    assert.notEqual(first, second);
+    assert.equal((await second).items.length, 2);
   });
 });
