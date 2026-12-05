@@ -544,18 +544,32 @@ export function parseSms(provider: 'mtn' | 'telecel', body: string): SmsParseRes
  * neighbouring pairs agree, and the indexes of the ones that don't. Gaps (a message missing,
  * an overdraft draw) show up as mismatches too, so this is a health signal, not proof.
  */
-export function balanceChain(items: { parsed: SmsParsed; at: number }[]): { checked: number; agree: number; mismatches: number[] } {
+export type ChainPair = {
+  /** Index into the input. */
+  i: number;
+  ok: boolean;
+  /**
+   * Stated balance below the expected one by a fee-sized amount (≤ 3% of the payment, or
+   * ≤ GH₵2): the message didn't mention a charge that was taken.
+   */
+  hiddenCharge: boolean;
+};
+
+export function balanceChain(items: { parsed: SmsParsed; at: number }[]): { checked: number; agree: number; mismatches: number[]; pairs: ChainPair[] } {
   const withBal = items.map((x, i) => ({ ...x, i })).filter((x) => x.parsed.balanceAfter != null).sort((a, b) => a.at - b.at);
-  let checked = 0;
-  let agree = 0;
-  const mismatches: number[] = [];
+  const pairs: ChainPair[] = [];
   for (let k = 1; k < withBal.length; k++) {
     const prev = withBal[k - 1].parsed.balanceAfter!;
     const p = withBal[k].parsed;
     const change = p.direction === 'in' ? p.amount - p.fee : -(p.amount + p.fee + p.elevy);
-    checked++;
-    if (Math.abs(prev + change - p.balanceAfter!) <= 1) agree++;
-    else mismatches.push(withBal[k].i);
+    const missing = prev + change - p.balanceAfter!; // > 0: more left the wallet than the text says
+    const ok = Math.abs(missing) <= 1;
+    pairs.push({ i: withBal[k].i, ok, hiddenCharge: !ok && missing > 0 && missing <= Math.max(200, p.amount * 0.03) });
   }
-  return { checked, agree, mismatches };
+  return {
+    checked: pairs.length,
+    agree: pairs.filter((x) => x.ok).length,
+    mismatches: pairs.filter((x) => !x.ok).map((x) => x.i),
+    pairs,
+  };
 }

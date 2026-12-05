@@ -88,11 +88,26 @@ export default function SmsFormatsScreen() {
         let checked = 0;
         let agree = 0;
         const offBodies: string[] = [];
+        // Per message type: pairs, agree, off by a fee-sized amount, off by more (a gap).
+        const byType = new Map<string, { n: number; ok: number; charge: number; gap: number }>();
         for (const items of bySim.values()) {
           const c = balanceChain(items);
           checked += c.checked;
           agree += c.agree;
           c.mismatches.forEach((i) => offBodies.push(items[i].body));
+          for (const pair of c.pairs) {
+            const p = items[pair.i].parsed;
+            const k = `${p.hint} ${p.direction}`;
+            const t = byType.get(k) ?? { n: 0, ok: 0, charge: 0, gap: 0 };
+            t.n++;
+            if (pair.ok) t.ok++;
+            else if (pair.hiddenCharge) t.charge++;
+            else t.gap++;
+            byType.set(k, t);
+          }
+        }
+        for (const [k, t] of [...byType.entries()].sort((a, b) => b[1].n - a[1].n)) {
+          console.log(`[sms-chain] ${name} ${k}: ${t.n} · agree ${t.ok} · hidden charge ${t.charge} · gap ${t.gap}`);
         }
         result.push({
           provider: name,
