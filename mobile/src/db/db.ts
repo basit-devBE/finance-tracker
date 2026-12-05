@@ -30,10 +30,15 @@ export interface Db {
    * transaction) simply continues the current one.
    */
   transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>;
+  /**
+   * Run `fn` with the queue held and no transaction open: nothing else touches the database
+   * meanwhile. For whole-database work on the raw connection (backup snapshot, restore).
+   */
+  exclusive<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 /** Raw operations of one connection, with no queueing. */
-export type RawOps = Omit<Db, 'transaction'>;
+export type RawOps = Omit<Db, 'transaction' | 'exclusive'>;
 
 /** How long a call may wait for the queue before a "possible deadlock" warning. */
 export const QUEUE_WARN_MS = 5000;
@@ -85,12 +90,13 @@ export function makeDb(
   enqueue: ReturnType<typeof createQueue> = createQueue(),
 ): Db {
   // Inside a transaction: raw operations, and nested transactions run inline.
-  const tx: Db = { ...raw, transaction: (fn) => fn(tx) };
+  const tx: Db = { ...raw, transaction: (fn) => fn(tx), exclusive: (fn) => fn() };
   return {
     exec: (sql) => enqueue(() => raw.exec(sql)),
     run: (sql, params) => enqueue(() => raw.run(sql, params)),
     all: (sql, params) => enqueue(() => raw.all(sql, params)),
     first: (sql, params) => enqueue(() => raw.first(sql, params)),
     transaction: (fn) => enqueue(() => runInTransaction(() => fn(tx))),
+    exclusive: (fn) => enqueue(fn),
   };
 }

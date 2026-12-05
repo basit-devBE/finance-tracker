@@ -339,13 +339,12 @@ The mascot-moods mockup text will be updated to match this.
 | Budget | Deleted. |
 
 ### 3.12 Backup, restore, export
-- **Backup:** `VACUUM INTO` a temporary file. This gives a consistent snapshot including any WAL contents. That file is uploaded to the app's private Google Drive area (`appDataFolder`, invisible to other apps), then the temporary file is deleted.
+- **Backup (as built, Phase 9):** a snapshot of the whole database (`serializeAsync`, which includes the WAL), taken with the app's queue held so no half-finished transaction can be in it. Its header is marked as a normal rollback-journal database (the live one runs in WAL mode, which an in-memory copy can't open). Optionally encrypted with a passphrase. Shared as a `.ftbackup` file through the share sheet (Drive, Files, …); the cache copy is deleted afterwards, and leftovers are swept.
 - **Restore:**
-  1. Download to a temporary file.
-  2. Run `PRAGMA integrity_check` on it. Check `user_version` ≤ what this app supports, otherwise refuse ("Update the app first").
-  3. Close the database and rename the current file to `finance.db.prev`. Delete `finance.db-wal` and `finance.db-shm`.
-  4. Move the new file in, reopen it and run migrations.
-  5. If anything fails, put `finance.db.prev` back. Delete it only after a successful open.
+  1. Pick the file; the picker's cache copy is deleted once read. Decrypt if locked (a wrong passphrase or damage is detected by GCM).
+  2. Open it in memory; `PRAGMA integrity_check` and `foreign_key_check`; it must have the app's tables; `user_version` ≤ what this app supports, otherwise refuse ("Update the app first"); older versions are migrated in memory.
+  3. Show what's in it (accounts, transactions, newest entry) and ask before replacing.
+  4. With the queue held, copy it over the live database with SQLite's backup API (one write transaction: a failure leaves the data unchanged), then reload the app.
 - **Local backup too:** a "Save backup file" option writes the same snapshot to the phone's Downloads (via the share sheet). It works without Google, and it survives a reinstall signed with a different key.
 - **Signing key:** Drive's private app folder is tied to the app's package name and signing key. The release keystore is created once in Phase 9, kept safe, and reused for every build.
 - **Encryption of backups:** *decided (owner, 2026-12-05):* **optional passphrase**, off by default. When on, the backup is encrypted (AES-256-GCM, key from the passphrase with PBKDF2-SHA256); the app warns that a forgotten passphrase means the backup can't be restored.
