@@ -36,3 +36,16 @@ test('free-text references and notes are hidden whole', () => {
   assert.ok(!smsTemplate('Your Telecel Cash balance is GHS 3.00. Ref: kofi').includes('kofi'));
   assert.ok(!smsTemplate('Message from sender: for mum. Your new balance: 5 GHS.').includes('mum'));
 });
+
+test('one-word and lower-case names after from/to are hidden too', () => {
+  for (const [body, secret] of [
+    ['Payment received for GHS 5.00 from Yaw Current Balance: GHS 9.00 .', 'Yaw'],
+    ['0000015555149036 Confirmed. GHS5.00 sent to 0241234567 - AMA on MTN MOBILE MONEY on 2026-12-04 at 09:21:41.', 'AMA'],
+    ['You have received GHS 5.00 from kofi. Your balance is GHS 9.00.', 'kofi'],
+    ['Payment for GHS 10.00 to JUNIPAY .Current Balance: GHS 90.00.', 'JUNIPAY'],
+  ]) {
+    assert.ok(!smsTemplate(body).includes(secret), smsTemplate(body));
+  }
+  // Wording after "to" stays readable.
+  assert.ok(smsTemplate('Your payment of GHS 5.00 to MTN AIRTIME has been completed').includes('to MTN AIRTIME'));
+});

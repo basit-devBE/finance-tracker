@@ -128,12 +128,12 @@ Only messages from **allow-listed senders** are ever read or stored. Confirmed o
 |---|---|---|
 | id | INTEGER PK | |
 | sender | TEXT | Sender ID |
-| body | TEXT? | Full text. **Set to null** for `not_money` messages (promos), keeping only the fingerprint. |
+| body | TEXT? | Full text. **Set to null only for OTP/PIN messages**. Other `not_money` messages (promos, notices, echoes) keep their text so a later parser can still read one that was misfiled. |
 | received_at | INTEGER | |
 | sim_slot | INTEGER? | Which SIM it arrived on: 0 = SIM 1, 1 = SIM 2, null if unknown. Android reports a **subscription ID** (on the live broadcast and in the inbox's `sub_id`), not the slot; capture maps it with `SubscriptionManager.getActiveSubscriptionInfo(id).getSimSlotIndex()` and stores null if that fails (e.g. an old message from a SIM since removed). |
 | fingerprint | TEXT **unique** | Hash of `sender + body + local day of received_at`. There's no exact timestamp, because the live receiver and the inbox scan report slightly different times. A genuinely repeated message on another day is still kept. On top of the fingerprint, a message with the same provider and text as one stored **within 36 hours** is treated as the same message (the receiver and the scan can land either side of midnight). The receiver records when the phone got the message, like the inbox does, not the network's send time. |
 | provider | TEXT? | `mtn` · `telecel` |
-| parser_version | INTEGER | So `unrecognised` messages can be re-parsed when new formats are added. |
+| parser_version | INTEGER | Rows below the current version are re-parsed: those still `pending`, and those the parser set aside as `not_money`. Never rows turned into entries, or messages the user chose to ignore. |
 | parse_status | TEXT | `parsed` · `unrecognised` · `not_money` |
 | direction | TEXT? | `in` · `out` |
 | amount, fee, elevy | INTEGER? | Pesewas |
@@ -282,10 +282,15 @@ The mascot-moods mockup text will be updated to match this.
 1. **Arrives** (live) or is **found** by the catch-up scan. Messages from non-allow-listed senders are skipped.
    - **Catch-up scan** runs on app start, on returning to the app, and when the receiver reports a new message. It reads the inbox from `sms_last_scan_at` (minus 10 minutes of overlap; repeats are dropped by fingerprint). The **first** scan starts at the earliest account's `opening_at`: older payments are already in the opening balances.
    - The live receiver keeps only allow-listed senders and queues them natively, so a message that arrives while the app is closed is picked up on next start.
-   - Phase 7 stores raw messages (`parser_version` 0, `unrecognised`); the Phase 8 parser fills in the rest.
+   - Messages are parsed when saved (Phase 7 rows, saved before the parser existed, have `parser_version` 0 and are re-parsed on the next sync).
+   - **Order:** OTP and failure messages are set aside first; then the payment rules run; only if none matches are the notice/echo rules and the promo guess (no transaction ID and no balance figure) applied. A real payment that also warns "never share your OTP" still counts.
+   - **Echoes:** some payments produce two SMS (MTN airtime: "Your payment … to MTN AIRTIME" + "successfully purchased … Airtime"; XtraCash: "received/transferred" + "Payout/Your repayment …"). Only the first of each pair is money; the echo is `not_money`.
+   - **MoMo Boost / XtraBalance:** a draw ("You have used X GHS … from MoMo Boost") is money **in** (the overdraft covers a payment); "An amount X GHS has been repaid" is money out (access fee included). Together they net to what really left the wallet.
+   - **Date:** taken from the text; if it's more than 2 days from when the SMS arrived it's treated as a misread and the arrival time is used. (A message that arrives days late, e.g. the SIM was off, gets its arrival time; the balance check corrects any drift.)
+   - Messages dated before an account's `opening_at` stay out of Review even before routing runs.
    - A message dated **before the account's `opening_at`** (e.g. read by the test-build "read the last 7 days" button) is already part of the opening balance: when routed to that account, it's set to `ignored` automatically and never offered in Review.
 2. **Parsed first, then inserted** with `INSERT OR IGNORE`, so a repeat (same fingerprint, or same provider transaction ID) is dropped by the database.
-   - **Re-parsing** an `unrecognised` message with a newer parser: if the transaction ID it finds already belongs to another message, the row is set to `duplicate` and its ID left empty.
+   - **Re-parsing** a message with a newer parser (in time order): if the transaction ID it finds already belongs to another message, the row is set to `duplicate` and its ID left empty.
    - **Which account** (schema v2), among the provider's active accounts:
      1. If the message's SIM is known, **drop accounts set to a different SIM** (they can't be it). If one left is set to that SIM, that's the account.
      2. If exactly one account is left, that one (e.g. the only wallet, or the only one still "Not sure").
@@ -311,11 +316,11 @@ The mascot-moods mockup text will be updated to match this.
    - **Same one** links the message (`matched`), copies the message's exact time onto the entry, and adds the message's fee rows if the entry had none.
    - **Add anyway** creates a new one.
 5. Otherwise the message is **`pending`** in Review, with a suggested category: `payee_rules` (payee, kind) → `out` = Sending, `in` = Received.
-6. **Unstated fees.** Some formats take a charge without mentioning it (Telecel withdrawals, found by the Phase 8a balance check). When such a message is added and the account's balance just before is known, fee = balance before − amount − balance after; it's kept only if it's fee-sized (> 0 and ≤ 3% of the amount or ≤ GH₵2) and stored as a normal fee row.
-6. **Add it** creates the transaction plus fee rows (`added`). **Ignore** → `ignored`. **"This was a transfer to/from…"** is available in Review and in Details for SMS-created expenses and income. It converts the entry and remembers the counterparty (§2.6b).
-7. **Auto-add** (if on) applies only to messages received **after** `sms_enabled_at`, fully parsed, and not matching anything in step 3 or 4. Messages found by the scan always go to Review.
-8. **Editing** an SMS-created transaction is allowed (amount, account, category…). The message keeps its original text.
-9. **Deleting** an SMS-created transaction marks its message(s) `deleted`, so a re-scan never brings them back.
+6. **Unstated fees.** Some formats take a charge without mentioning it (Telecel withdrawals, found by the Phase 8a balance check). The parser marks them `feeStated: false` (not stored: Review re-parses the kept text). When such a message is added and the account's balance just before is known, fee = balance before − amount − balance after; it's kept only if it's fee-sized (> 0 and ≤ 3% of the amount or ≤ GH₵2) and stored as a normal fee row.
+7. **Add it** creates the transaction plus fee rows (`added`). **Ignore** → `ignored`. **"This was a transfer to/from…"** is available in Review and in Details for SMS-created expenses and income. It converts the entry and remembers the counterparty (§2.6b).
+8. **Auto-add** (if on) applies only to messages received **after** `sms_enabled_at`, fully parsed, and not matching anything in step 3 or 4. A message with an unstated fee is auto-added only when its fee can be worked out (step 6). Messages found by the scan always go to Review.
+9. **Editing** an SMS-created transaction is allowed (amount, account, category…). The message keeps its original text.
+10. **Deleting** an SMS-created transaction marks its message(s) `deleted`, so a re-scan never brings them back.
 
 ### 3.10 Balance check (SMS vs app)
 - Only for the **newest `added` or `matched`** message per account that has `balance_after` and `occurred_at >= opening_at`. Messages still in Review aren't in the balance yet, so they're never compared.

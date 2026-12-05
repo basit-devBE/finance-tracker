@@ -40,6 +40,18 @@ export function smsTemplate(body: string): string {
     const isName = words.filter((w) => !KEEP.has(w.toUpperCase().replace(/[.,:]$/, ''))).length >= 2;
     return isName ? maskNameWords(words) : run;
   });
+  // Whoever comes after "from", "to", "Transfer From:" or "PHONE -", up to the next wording
+  // word or full stop: catches one-word and lower-case names the run rule above can't.
+  t = t.replace(
+    /\b(from|to|Transfer From:|PHONE -|PHONE)\s+((?:(?!(?:Current|on|with|has|have|at|for|Available|Your|through|via|from|the|your|and)\b)[^\s.,()]+\s*){1,5})/g,
+    (whole, lead: string, run: string) => {
+      const words = run.trim().split(/\s+/);
+      // After "to", a lower-case word is wording ("continue to enjoy"), not a name.
+      if (lead === 'to' && /^[a-z]/.test(words[0])) return whole;
+      const allWording = words.every((w) => KEEP.has(w.toUpperCase().replace(/[.,:]$/, '')) || /^(NAME|PHONE|ID|URL|DATE|TIME|REF|#|GHS|-)$/.test(w));
+      return allWording ? whole : `${lead} NAME${/\s$/.test(run) ? ' ' : ''}`;
+    },
+  );
   return t;
 }
 

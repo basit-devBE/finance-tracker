@@ -64,7 +64,7 @@ describe('MTN MoMo', () => {
     const m = ok('mtn', "Y'ello. You have Paid GHS 15.00 to Merchant 123456 on your mobile money account at 20261204120000. Message from sender: 1. Your new balance: GHS 25.00 . Fee was GHS 0.00 . Financial Transaction Id: 77712345674.");
     assert.deepEqual([m.direction, m.hint, m.balanceAfter], ['out', 'merchant', c(25)]);
     const bank = ok('mtn', 'Dear Customer,FRI:233241234567 OPSWALLET-PERSONAL/MSISDN. Stanbic Bank ova has sent GHS 500.00 to your account (FRI:12345678/MM) through operation TRANSFER. Your account balance is higher than 0. The time was 2026-12-04 12:00:00. Financial Transaction Id: 77712345675. External Transaction Id: 1. TRANSACTION FEE IS 0');
-    assert.deepEqual([bank.direction, bank.hint, bank.amount], ['in', 'bank', c(500)]);
+    assert.deepEqual([bank.direction, bank.hint, bank.amount, bank.counterparty, bank.counterpartyNetwork], ['in', 'bank', c(500), 'Stanbic Bank Ova', 'stanbic bank ova']);
     assert.equal(ok('mtn', 'An amount 12.50 GHS has been repaid from your account FRI:12345678/MM on 2026-12-04 12:00:00. Financial transaction id: 77712345676.').hint, 'loan_repay');
   });
   test('not money: promos, OTP, failures, echo receipts, loan notices, boost draws', () => {
@@ -75,7 +75,6 @@ describe('MTN MoMo', () => {
       'You have successfully purchased GHS 5.00 Airtime from MTNONLINEAIRTIMEVENDOR on 2026-12-04.Ref: 123456789.',
       'Payout of 100 GHS for loan id 123456 from XTRACASH has been successfully completed 2026-12-04 12:00:00. Loan transaction id: 1. Financial transaction id: 1234567.',
       'Your repayment of 30 GHS for loan id 123456 to XTRACASH has been successfully completed 2026-12-04 12:00:00.',
-      'You have used 20 GHS on FRI:12345678/MM with access fee 1 GHS on 2026-12-04 12:00:00 from MoMo Boost. Your available overdraft balance is 80 GHS. Financial transaction id: 1234567.',
       "Y'ello loan repayment status is PENDING.",
       'Have you settled your MoMo Loan? Repay today to unlock higher limits and fresh loans. Dial *170#, choose 5 - Loans.',
       'Dear Customer! Payday is still a few days away. MoMo Boost puts an instant advance in your wallet. Open the MoMo App > Advance. T&Cs apply.',
@@ -116,7 +115,7 @@ describe('Telecel Cash', () => {
     const p = ok('telecel', '0000015555149045 Confirmed. You have received GHS5.00 from 0201234567 - AMA OWUSU on 2026-12-04 at 10:00:00. Your Telecel Cash balance is GHS176.82. Reference: hi. Stay alert.');
     assert.deepEqual([p.counterpartyNumber, p.counterpartyNetwork], ['0201234567', 'telecel']);
     const l = ok('telecel', '0000015555149046 confirmed. You have received GHS100.00 Ready Loan, from CBG on 2026-12-04 at 10:00:00. Your new Telecel Cash balance is GHS276.82. Your Loan Processing Fee:GHS6.90');
-    assert.deepEqual([l.hint, l.fee], ['loan', c(6.9)]);
+    assert.deepEqual([l.hint, l.fee], ['loan', 0]); // the processing fee is paid with the loan, not now
     assert.equal(ok('telecel', '0000015555149047 confirmed. You have paid off GHS106.90 Ready Loan Repayment from CBG on 2026-12-05 at 10:00:00. Your new Telecel Cash balance is GHS169.92.').hint, 'loan_repay');
     assert.equal(ok('telecel', '0000015555149048 Confirmed. On 2026-12-05 at 10:00:00, a deposit of GHS20.00 was made to your account from KOFI ENTERPRISE. Your balance is GHS189.92. Stay alert.').hint, 'cash_in');
     assert.equal(ok('telecel', '0000015555149049 confirmed. You have received GHS3.00 as payment from Quick Pay on 2026-12-05 at 10:00:00. Your new Telecel Cash balance is GHS192.92. Stay alert.').counterparty, 'Quick Pay');
@@ -169,4 +168,41 @@ test('balance chain: consecutive balances agree when amounts and fees are read r
     msg('Payment made for GHS 20.00 to AMA OWUSU Current Balance: GHS 50.00 . Available Balance: GHS 50.00. Reference: 1. Transaction ID: 10000000006. Fee charged: GHS 0.00 Tax charged: 0.', 3),
   ]);
   assert.deepEqual([gapless.checked, gapless.agree], [1, 1]);
+});
+
+describe('QA round: money correctness and free text', () => {
+  test('MoMo Boost draw is money in; with the repayment the balance chain holds', () => {
+    const draw = ok('mtn', 'You have used 15 GHS on FRI:12345678/MM with access fee 1 GHS on 2026-12-04 12:00:00 from MoMo Boost. Your available overdraft balance is 85 GHS. Financial transaction id: 20000000001.');
+    assert.deepEqual([draw.direction, draw.amount, draw.hint, draw.counterparty, draw.balanceAfter], ['in', c(15), 'loan', 'MoMo Boost', null]);
+    assert.equal(ok('mtn', 'GHS 15.00 has been used on FRI:12345678/MM with access fee GHS 1.00 on 2026-12-04T12:00:00.000Z from MoMoBoost. Available balance 85, Financial Transaction ID 20000000002').direction, 'in');
+    const m = (body: string, at: number) => ({ parsed: ok('mtn', body), at });
+    const chain = balanceChain([
+      m('Payment received for GHS 5.00 from YAW BOATENG Current Balance: GHS 5.00 . Available Balance: GHS 5.00. Reference: 1. Transaction ID: 20000000003. TRANSACTION FEE: 0.00', 1),
+      m('You have used 15 GHS on FRI:12345678/MM with access fee 1 GHS on 2026-12-04 12:00:00 from MoMo Boost. Your available overdraft balance is 85 GHS. Financial transaction id: 20000000004.', 2),
+      m('Payment made for GHS 20.00 to AMA OWUSU Current Balance: GHS 0.00 . Available Balance: GHS 0.00. Reference: 1. Transaction ID: 20000000005. Fee charged: GHS 0.00 Tax charged: 0.', 3),
+      m('Payment received for GHS 50.00 from YAW BOATENG Current Balance: GHS 50.00 . Available Balance: GHS 50.00. Reference: 1. Transaction ID: 20000000006. TRANSACTION FEE: 0.00', 4),
+      m('An amount 16 GHS has been repaid from your account FRI:12345678/MM on 2026-12-04 13:00:00. Financial transaction id: 20000000007.', 5),
+      m('Payment made for GHS 4.00 to AMA OWUSU Current Balance: GHS 30.00 . Available Balance: GHS 30.00. Reference: 1. Transaction ID: 20000000008. Fee charged: GHS 0.00 Tax charged: 0.', 6),
+    ]);
+    assert.deepEqual([chain.checked, chain.agree], [3, 3]);
+  });
+  test('a real payment that also warns about OTPs, or whose reference says "failed", still counts', () => {
+    assert.equal(parseSms('mtn', 'Payment received for GHS 10.00 from YAW BOATENG Current Balance: GHS 10.00 . Available Balance: GHS 10.00. Reference: 1. Transaction ID: 20000000009. TRANSACTION FEE: 0.00. Never share your PIN or OTP with anyone.').status, 'parsed');
+    assert.equal(parseSms('telecel', '0000015555149060 Confirmed. You have received GHS5.00 from 0201234567 - AMA OWUSU on 2026-12-05 at 10:00:00. Your Telecel Cash balance is GHS9.00. Reference: my momo failed. Stay alert.').status, 'parsed');
+    const otp = parseSms('mtn', '<#> MoMo: This OTP gives access to your wallet. 123456 to complete your login.');
+    assert.deepEqual(otp, { status: 'not_money', secret: true });
+    assert.equal(parseSms('telecel', 'Transaction failed. Your bundle purchase request of GHS5.00 could not be completed. Your Telecel Cash balance is GHS1.00.').status, 'not_money');
+  });
+  test('networks and numbers come only from the system tail, never from typed text', () => {
+    const typed = ok('mtn', 'Payment received for GHS 10.00 from YAW BOATENG Current Balance: GHS 10.00 . Available Balance: GHS 10.00. Reference: lunch at vodafone call 0559999999. Transaction ID: 20000000010. TRANSACTION FEE: 0.00');
+    assert.deepEqual([typed.hint, typed.counterpartyNetwork, typed.counterpartyNumber], ['transfer', null, null]);
+    const bank = ok('mtn', 'Payment received for GHS 10.00 from YAW BOATENG Current Balance: GHS 10.00 . Available Balance: GHS 10.00. Reference: money from my bank. Transaction ID: 20000000011. TRANSACTION FEE: 0.00');
+    assert.equal(bank.hint, 'transfer');
+  });
+  test('Telecel sent to a bank; unreadable balance is null; names with hyphens', () => {
+    const b = ok('telecel', '0000015555149061 Confirmed. GHS100.00 sent to 1234567890 - KWAME ASANTE on GCB BANK on 2026-12-05 at 10:00:00. Your Telecel Cash balance is GHS9.00. You were charged GHS1.00. Your E-levy charge is GHS0.00.');
+    assert.deepEqual([b.hint, b.counterpartyNetwork, b.counterpartyNumber], ['bank', 'gcb bank', null]);
+    assert.equal(ok('mtn', 'Payment made for GHS 5.00 to AMA OWUSU-ANSAH Current Balance: GHS - . Available Balance: GHS 0.00. Reference: 1. Transaction ID: 20000000012. Fee charged: GHS 0.00 Tax charged: 0.').balanceAfter, null);
+    assert.equal(ok('mtn', 'Payment made for GHS 5.00 to AMA OWUSU-ANSAH Current Balance: GHS 1.00 . Available Balance: GHS 1.00. Reference: 1. Transaction ID: 20000000013. Fee charged: GHS 0.00 Tax charged: 0.').counterparty, 'Ama Owusu-Ansah');
+  });
 });
