@@ -18,9 +18,11 @@ import { listAccounts } from '@/db/accounts';
 import { allBalances } from '@/db/balances';
 import { budgetOverview, type Overview } from '@/db/budgets';
 import { useDb } from '@/db/DbProvider';
+import { balanceDifferences, type BalanceCheck } from '@/db/smsInbox';
 import { listTransactions, type ListedTransaction } from '@/db/transactions';
 import type { Account } from '@/db/types';
 import { MoodSheet } from '@/features/pebble/MoodSheet';
+import { InboxBanner } from '@/features/sms/InboxBanner';
 import { usePendingDelete } from '@/features/transactions/usePendingDelete';
 import { budgetStatus } from '@/lib/budget';
 import { formatCedis, formatCedisShort } from '@/lib/money';
@@ -33,6 +35,8 @@ type HomeData = {
   accounts: Account[];
   balances: Map<number, number>;
   recent: ListedTransaction[];
+  /** Accounts whose SMS balance differs from the app's (spec §3.10). */
+  differs: Map<number, BalanceCheck>;
   /** Every account, archived too, for naming old entries. */
   names: Map<number, string>;
 };
@@ -73,13 +77,15 @@ export default function HomeScreen() {
       allBalances(db),
       listTransactions(db, { limit: 6 }),
       listAccounts(db, { includeArchived: true }),
+      balanceDifferences(db),
     ])
-      .then(([overview, accounts, balances, recent, all]) => {
+      .then(([overview, accounts, balances, recent, all, differs]) => {
         if (!alive) return;
         setData({
           overview,
           accounts,
           balances,
+          differs,
           recent,
           names: new Map(all.map((a) => [a.id, a.name])),
         });
@@ -225,6 +231,8 @@ export default function HomeScreen() {
         {overview && overview.income > 0 ? <MoneyIn income={overview.income} spent={overview.spent} /> : null}
       </View>
 
+      <InboxBanner />
+
       {tip ? (
         <View style={styles.tip}>
           <AppText variant="bodyStrong">{tip.title}</AppText>
@@ -313,6 +321,11 @@ export default function HomeScreen() {
                   {a.name}
                 </AppText>
                 <AppText variant="bodyStrong">{formatCedis(data.balances.get(a.id) ?? 0)}</AppText>
+                {data.differs.has(a.id) ? (
+                  <AppText variant="caption" color={colors.dangerText}>
+                    Check balance
+                  </AppText>
+                ) : null}
               </Pressable>
             ))}
           </ScrollView>

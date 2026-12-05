@@ -145,3 +145,43 @@ describe('Review actions', () => {
     assert.deepEqual([inbox.items.length, inbox.unreadable.length], [0, 1]);
   });
 });
+
+describe('balance check and auto-add', () => {
+  test('SMS balance vs app balance; Fix it adds a hidden adjustment that isn’t spending', async () => {
+    // The app thinks MTN MoMo has 100; the message says 79.50 after a 20 + 0.50 payment → agrees.
+    await save('MobileMoney', mtnPaid(20, 79.5, '40000000001'), at(2026, 12, 2, 10), 0);
+    let [item] = (await loadInbox(db)).items;
+    await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: item.fee, elevy: 0 });
+    const { balanceCheck, fixBalanceFromSms } = await import('../../src/db/smsInbox.ts');
+    assert.equal((await balanceCheck(db, mtn))?.diff, 0);
+
+    // A payment made in the app with the SIM off was never seen: the next SMS says 10 less.
+    await save('MobileMoney', mtnPaid(5, 64, '40000000002'), at(2026, 12, 3, 10), 0);
+    [item] = (await loadInbox(db)).items;
+    await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: item.fee, elevy: 0 });
+    const check = await balanceCheck(db, mtn);
+    assert.deepEqual([check?.smsBalance, check?.appBalance, check?.diff], [c(64), c(74), -c(10)]);
+    await fixBalanceFromSms(db, mtn);
+    assert.equal((await balanceCheck(db, mtn))?.diff, 0);
+    assert.equal(await accountBalance(db, mtn), c(64));
+    const { periodTotals } = await import('../../src/db/totals.ts');
+    const { spent } = await periodTotals(db, at(2026, 12, 1, 0), at(2027, 1, 1, 0));
+    assert.equal(spent, c(20 + 0.5 + 5 + 0.5)); // the fix isn't counted as spending
+  });
+
+  test('auto-add: only new, decided messages; transfers, matches and old ones still go to Review', async () => {
+    await setSetting(db, 'sms_auto_add', '1');
+    await setSetting(db, 'sms_enabled_at', String(at(2026, 12, 2, 0)));
+    await save('MobileMoney', mtnPaid(20, 79.5, '40000000010'), at(2026, 12, 1, 10), 0); // before SMS was on
+    await save('MobileMoney', mtnPaid(10, 69, '40000000011'), at(2026, 12, 2, 10), 0); // auto
+    await save(
+      'T-CASH',
+      '0000015555140010 Confirmed. GHS50.00 sent to 0241234567 - KWAME ASANTE on MTN MOBILE MONEY on 2026-12-02 at 11:00:00. Your Telecel Cash balance is GHS250.00. You were charged GHS0.00. Your E-levy charge is GHS0.00.',
+      at(2026, 12, 2, 11),
+    ); // a transfer to yourself: Review
+    const { items } = await loadInbox(db);
+    assert.deepEqual(items.map((i) => i.sms.provider_txn_id).sort(), ['0000015555140010', '40000000010']);
+    const auto = await db.first<{ review_status: string }>("SELECT review_status FROM sms_messages WHERE provider_txn_id = '40000000011'");
+    assert.equal(auto?.review_status, 'added');
+  });
+});

@@ -12,6 +12,7 @@ import { TextField } from '@/components/TextField';
 import { createAccount, getAccount, removeAccount, updateAccount } from '@/db/accounts';
 import { accountBalance } from '@/db/balances';
 import { useDb } from '@/db/DbProvider';
+import { balanceCheck, fixBalanceFromSms, type BalanceCheck } from '@/db/smsInbox';
 import { DataError, type AccountKind, type Provider } from '@/db/types';
 import { initialOf } from '@/lib/initial';
 import { formatCedis, parseCedis } from '@/lib/money';
@@ -61,12 +62,15 @@ export default function AccountScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [check, setCheck] = useState<BalanceCheck | null>(null);
+  const [fixing, setFixing] = useState(false);
 
   useEffect(() => {
     if (isNew) return;
     const accountId = Number(id);
-    Promise.all([getAccount(db, accountId), accountBalance(db, accountId)])
-      .then(([a, bal]) => {
+    Promise.all([getAccount(db, accountId), accountBalance(db, accountId), balanceCheck(db, accountId)])
+      .then(([a, bal, chk]) => {
+        setCheck(chk && chk.diff !== 0 ? chk : null);
         if (!a) return router.back();
         setName(a.name);
         setKind(a.kind);
@@ -176,6 +180,37 @@ export default function AccountScreen() {
               </View>
             ) : null}
           </View>
+
+          {check ? (
+            <View style={styles.differs}>
+              <AppText variant="bodyStrong">Balance differs by {formatCedis(Math.abs(check.diff))}</AppText>
+              <AppText variant="label" muted>
+                Your SMS from {new Date(check.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} says{' '}
+                {formatCedis(check.smsBalance)}; the app had {formatCedis(check.appBalance)} then. Usually a payment made
+                in an app or with the SIM off.
+              </AppText>
+              <Button
+                label="Fix it"
+                size="sm"
+                variant="soft"
+                loading={fixing}
+                style={styles.fix}
+                onPress={async () => {
+                  setFixing(true);
+                  try {
+                    await fixBalanceFromSms(db, Number(id));
+                    setCheck(null);
+                    setCurrent(await accountBalance(db, Number(id)));
+                  } catch (e) {
+                    console.error('Balance fix failed', e);
+                    setErrors({ form: 'Couldn’t fix the balance. Please try again.' });
+                  } finally {
+                    setFixing(false);
+                  }
+                }}
+              />
+            </View>
+          ) : null}
 
           <TextField label="Name" value={name} onChangeText={setName} placeholder="e.g. MTN MoMo" error={errors.name} />
 
@@ -305,5 +340,7 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   swatch: { width: 20, height: 20, borderRadius: radius.full },
   loadError: { padding: space[6], textAlign: 'center' },
+  differs: { gap: space[2], padding: space[4], borderRadius: radius.card, backgroundColor: palette.honey.tint },
+  fix: { alignSelf: 'flex-start', backgroundColor: colors.card },
   bottom: { paddingHorizontal: space[5], paddingTop: space[2], paddingBottom: space[5], backgroundColor: colors.paper },
 });
