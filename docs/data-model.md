@@ -625,3 +625,7 @@ Building the data layer and its QA review turned up gaps in the rules, not in th
 
 ## 7. Open question for the owner
 - **Encrypt Drive backups with a passphrase?** Encrypting makes the backup unreadable even if someone gets into your Google account. The catch: if you forget the passphrase, the backup can't be restored. Without it, the backup sits in the app's private Drive area, protected only by your Google account.
+
+## 8. Later (parked by the owner)
+- **GCB card debits by SMS.** The owner's phone has messages from sender `GCB Bank` (73 found in Phase 7): debits from the GCB card. Not read for now (GCB stays manual). Adding it later means: allow-list `GCB Bank`, a GCB parser, and routing to the GCB account. The owner may need to adjust alert settings with GCB first.
+- **"Don't count this category"** (from the Phase 5 research): let a category, e.g. rent or savings, stay out of the monthly plan, as Monzo and Copilot allow.
