@@ -1,50 +1,231 @@
-import { StyleSheet, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/AppText';
-import { ComingSoon } from '@/components/ComingSoon';
-import { Pebble, type PebbleMood } from '@/components/Pebble';
+import { Card } from '@/components/Card';
+import { Icon } from '@/components/Icon';
+import { Pebble } from '@/components/Pebble';
 import { Screen } from '@/components/Screen';
-import { palette, radius, space } from '@/theme/tokens';
+import { useDb } from '@/db/DbProvider';
+import { insightsFor, type Insights } from '@/db/insights';
+import { usePendingDelete } from '@/features/transactions/usePendingDelete';
+import { compactCedis, comparisonSay } from '@/lib/insightSay';
+import { formatCedis, formatCedisShort } from '@/lib/money';
+import { colors, palette, radius, space, type PaletteName } from '@/theme/tokens';
 
-const moods: { mood: PebbleMood; label: string; tint: string }[] = [
-  { mood: 'happy', label: 'Happy', tint: palette.mint.tint },
-  { mood: 'okay', label: 'Okay', tint: palette.sky.tint },
-  { mood: 'worried', label: 'Worried', tint: palette.honey.tint },
-  { mood: 'over', label: 'Over', tint: palette.coral.tint },
-];
+const BAR_AREA = 140;
 
+/** How the month went (mockup insights; spec §3.8: one Month view, ‹ › to browse). */
 export default function InsightsScreen() {
+  const db = useDb();
+  const pending = usePendingDelete();
+  const [offset, setOffset] = useState(0);
+  const [data, setData] = useState<Insights | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [focusTick, setFocusTick] = useState(0);
+  useFocusEffect(useCallback(() => setFocusTick((n) => n + 1), []));
+
+  useEffect(() => {
+    let alive = true;
+    insightsFor(db, offset)
+      .then((d) => {
+        if (!alive) return;
+        setData(d);
+        setLoadFailed(false);
+      })
+      .catch((e) => {
+        console.error('Insights failed to load', e);
+        if (alive) setLoadFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+    // `pending`: refresh once a delete finishes.
+  }, [db, offset, focusTick, pending]);
+
+  if (loadFailed) {
+    return (
+      <Screen title="Insights">
+        <AppText muted style={styles.center}>
+          Couldn’t load your insights. Close the app and open it again.
+        </AppText>
+      </Screen>
+    );
+  }
+  if (!data) return <Screen title="Insights">{null}</Screen>;
+
+  const year = new Date(data.period.end.getTime() - 1).getFullYear();
+  const max = Math.max(...data.months.map((m) => m.spent), 1);
+  const said = data.comparison ? comparisonSay(data.comparison) : null;
+
   return (
     <Screen title="Insights">
-      <ComingSoon
-        mood="happy"
-        message="Charts of where your money went, month by month."
-        phase="Arrives in Phase 6 · Insights and Pebble moods"
-      />
-      <AppText variant="heading" accessibilityRole="header" style={styles.section}>
-        Pebble’s moods
-      </AppText>
-      <View style={styles.grid}>
-        {moods.map(({ mood, label, tint }) => (
-          <View key={mood} style={[styles.mood, { backgroundColor: tint }]}>
-            <Pebble mood={mood} size={56} />
-            <AppText variant="label">{label}</AppText>
-          </View>
-        ))}
+      <View style={styles.switcher}>
+        <ArrowButton
+          label="Previous month"
+          disabled={!data.canGoBack}
+          onPress={() => setOffset((o) => o + 1)}
+          flip={false}
+        />
+        <View style={styles.monthName}>
+          <AppText variant="heading" accessibilityRole="header">
+            {data.name} {year !== new Date().getFullYear() ? year : ''}
+          </AppText>
+          <AppText variant="caption">{data.offset === 0 ? 'This month so far' : 'Whole month'}</AppText>
+        </View>
+        <ArrowButton label="Next month" disabled={data.offset === 0} onPress={() => setOffset((o) => Math.max(0, o - 1))} flip />
       </View>
+
+      <View style={styles.say}>
+        <Pebble mood={data.comparison && data.comparison.spent <= data.comparison.previous ? 'happy' : 'okay'} size={44} />
+        <AppText style={styles.flex}>
+          {said
+            ? said.map((p, i) =>
+                p.bold ? (
+                  <AppText key={i} variant="bodyStrong">
+                    {p.text}
+                  </AppText>
+                ) : (
+                  p.text
+                ),
+              )
+            : data.spent > 0
+              ? `Nothing to compare with yet. Next month I’ll tell you how ${data.name} went.`
+              : `Nothing spent in ${data.name}${data.offset === 0 ? ' yet' : ''}.`}
+        </AppText>
+      </View>
+
+      <Card>
+        <View style={styles.cardBody}>
+          <AppText variant="label" muted>
+            Spent per month
+          </AppText>
+          <View style={styles.bars}>
+            {data.months.map((m, i) => {
+              const monthOffset = data.offset + (data.months.length - 1 - i);
+              const h = m.spent > 0 ? Math.max(6, (m.spent / max) * BAR_AREA) : 2;
+              return (
+                <Pressable
+                  key={m.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${m.name}: ${formatCedis(m.spent)} spent`}
+                  accessibilityState={{ selected: m.selected }}
+                  onPress={() => setOffset(monthOffset)}
+                  style={styles.barCol}>
+                  <AppText variant="caption" color={m.selected ? colors.ink : colors.muted}>
+                    {compactCedis(m.spent)}
+                  </AppText>
+                  <View style={[styles.bar, { height: h, opacity: m.selected ? 1 : 0.45 }]} />
+                  <AppText variant={m.selected ? 'label' : 'caption'} color={m.selected ? colors.ink : colors.muted}>
+                    {m.name.slice(0, 3)}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </Card>
+
+      <View style={styles.three}>
+        <Stat label="In" value={data.income} color={colors.positive} />
+        <Stat label="Out" value={data.spent} />
+        <Stat label="Kept" value={data.kept} color={data.kept < 0 ? colors.dangerText : colors.ink} />
+      </View>
+      <AppText variant="caption" style={styles.note}>
+        Moving money between your own accounts isn’t counted as in or out.
+      </AppText>
+
+      <AppText variant="heading" accessibilityRole="header" style={styles.section}>
+        Where it went
+      </AppText>
+      <Card>
+        <View style={styles.cardBody}>
+          {data.categories.length === 0 ? (
+            <AppText muted>No spending in {data.name}.</AppText>
+          ) : (
+            <>
+              <View style={styles.stack} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                {data.categories.map((c) => (
+                  <View
+                    key={c.categoryId}
+                    style={{ flex: Math.max(c.spent, 1), backgroundColor: palette[c.color as PaletteName]?.solid ?? colors.muted }}
+                  />
+                ))}
+              </View>
+              {data.categories.map((c) => (
+                <View
+                  key={c.categoryId}
+                  style={styles.catRow}
+                  accessible
+                  accessibilityLabel={`${c.name}, ${c.share} percent, ${formatCedis(c.spent)}`}>
+                  <View style={[styles.dot, { backgroundColor: palette[c.color as PaletteName]?.solid ?? colors.muted }]} />
+                  <AppText style={styles.flex} numberOfLines={1}>
+                    {c.emoji} {c.name}
+                  </AppText>
+                  <AppText variant="caption" style={styles.pct}>
+                    {c.share}%
+                  </AppText>
+                  <AppText variant="bodyStrong">{formatCedis(c.spent, { symbol: false })}</AppText>
+                </View>
+              ))}
+            </>
+          )}
+        </View>
+      </Card>
     </Screen>
   );
 }
 
+function ArrowButton({ label, disabled, onPress, flip }: { label: string; disabled: boolean; onPress: () => void; flip: boolean }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.arrow, disabled && styles.disabled, pressed && { opacity: 0.6 }]}>
+      <View style={flip ? styles.flip : undefined}>
+        <Icon name="back" size={20} />
+      </View>
+    </Pressable>
+  );
+}
+
+function Stat({ label, value, color = colors.ink }: { label: string; value: number; color?: string }) {
+  return (
+    <View style={styles.statShadow}>
+      <View style={styles.stat} accessible accessibilityLabel={`${label} ${formatCedis(value)}`}>
+        <AppText variant="caption">{label}</AppText>
+        <AppText variant="heading" color={color} numberOfLines={1} adjustsFontSizeToFit>
+          {formatCedisShort(value, { symbol: false })}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  center: { textAlign: 'center' },
+  switcher: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  monthName: { alignItems: 'center' },
+  arrow: { width: 44, height: 44, borderRadius: radius.full, backgroundColor: colors.canvas, alignItems: 'center', justifyContent: 'center' },
+  disabled: { opacity: 0.35 },
+  flip: { transform: [{ scaleX: -1 }] },
+  say: { flexDirection: 'row', alignItems: 'center', gap: space[3], padding: space[4], borderRadius: radius.card, backgroundColor: palette.sky.tint },
+  cardBody: { padding: space[5], gap: space[3] },
+  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: space[3], height: BAR_AREA + 48 },
+  barCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 6, height: '100%' },
+  bar: { width: '100%', borderRadius: 10, backgroundColor: colors.violet },
+  three: { flexDirection: 'row', gap: space[2] },
+  statShadow: { flex: 1, borderRadius: radius.lg, backgroundColor: colors.card, boxShadow: '0 1px 3px rgba(32, 32, 32, 0.04)' },
+  stat: { paddingVertical: space[3], paddingHorizontal: space[4], gap: 2 },
+  note: { marginHorizontal: space[1], marginTop: -space[2] },
   section: { marginTop: space[2] },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
-  mood: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    alignItems: 'center',
-    gap: space[2],
-    paddingVertical: space[4],
-    borderRadius: radius.card,
-  },
+  stack: { flexDirection: 'row', height: 12, borderRadius: radius.full, overflow: 'hidden', gap: 2 },
+  catRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 36 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  pct: { minWidth: 36, textAlign: 'right' },
 });
