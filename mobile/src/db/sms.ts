@@ -10,6 +10,9 @@ export type CapturedSms = { address: string; body: string; date: number; simSlot
  */
 export const CAPTURE_PARSER_VERSION = 0;
 
+/** Same sender + text within this long is one message seen twice (spec §2.5). */
+export const DUPLICATE_WINDOW_MS = 36 * 60 * 60 * 1000;
+
 /**
  * Save captured messages, skipping anything not allow-listed and anything already stored
  * (same fingerprint). Returns how many were new.
@@ -22,6 +25,13 @@ export async function saveCapturedSms(db: Db, messages: CapturedSms[], now: numb
       const provider = providerForSender(m.address);
       if (!provider || !m.body) continue;
       const slot = m.simSlot === 0 || m.simSlot === 1 ? m.simSlot : null;
+      // The live receiver and the inbox scan can report the same message with different times
+      // (and so different days, near midnight). Same sender and text within 36 hours = same message.
+      const twin = await tx.first<{ id: number }>(
+        'SELECT id FROM sms_messages WHERE provider = ? AND body = ? AND ABS(received_at - ?) < ?',
+        [provider, m.body, Math.round(m.date), DUPLICATE_WINDOW_MS],
+      );
+      if (twin) continue;
       const { changes } = await tx.run(
         `INSERT OR IGNORE INTO sms_messages
            (sender, body, received_at, sim_slot, fingerprint, provider, parser_version, parse_status,

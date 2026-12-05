@@ -45,12 +45,19 @@ internal object SmsStore {
     prefs.edit().putString(KEY_QUEUE, trimmed.toString()).apply()
   }
 
+  /** Read the queue without clearing it; the app acknowledges after it has saved them. */
   @Synchronized
-  fun drain(context: Context): JSONArray {
+  fun peek(context: Context): JSONArray =
+    JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_QUEUE, "[]"))
+
+  /** Remove the first `count` messages (the ones the app saved). Newer arrivals stay. */
+  @Synchronized
+  fun ack(context: Context, count: Int) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val arr = JSONArray(prefs.getString(KEY_QUEUE, "[]"))
-    prefs.edit().putString(KEY_QUEUE, "[]").apply()
-    return arr
+    val rest = JSONArray()
+    for (i in minOf(count, arr.length()) until arr.length()) rest.put(arr.get(i))
+    prefs.edit().putString(KEY_QUEUE, rest.toString()).apply()
   }
 
   /** Android reports a subscription ID; the app stores the SIM slot (0 = SIM 1). Null if unknown. */

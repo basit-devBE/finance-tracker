@@ -44,6 +44,8 @@ export async function enableSms(db: Db, now: number = Date.now()): Promise<void>
 
 export async function disableSms(db: Db): Promise<void> {
   await setSetting(db, 'sms_enabled', '0');
+  // Empty allow-list: the receiver stops keeping anything while reading is off.
+  await SmsReader?.setAllowList([]);
 }
 
 /**
@@ -56,6 +58,8 @@ async function firstScanFrom(db: Db): Promise<number> {
 }
 
 let running: Promise<number> | null = null;
+/** A sync was asked for while one was running (e.g. an SMS arrived mid-scan): run once more. */
+let again = false;
 
 /**
  * Pick up new payment SMS: the receiver's queue plus a catch-up scan of the inbox since last
@@ -63,7 +67,12 @@ let running: Promise<number> | null = null;
  * one run. Returns how many new messages were saved, or 0 when SMS reading is off.
  */
 export function syncSms(db: Db): Promise<number> {
-  running ??= (async () => {
+  if (running) {
+    again = true;
+    return running;
+  }
+  const run = (async () => {
+    await null; // always async, so `running` is set before the body can finish
     try {
       if (!smsAvailable || !SmsReader) return 0;
       if ((await getSetting(db, 'sms_enabled')) !== '1') return 0;
@@ -73,7 +82,7 @@ export function syncSms(db: Db): Promise<number> {
       const last = Number(await getSetting(db, 'sms_last_scan_at'));
       const since = Number.isFinite(last) && last > 0 ? last - OVERLAP_MS : await firstScanFrom(db);
       const startedAt = Date.now();
-      const [queued, inbox] = await Promise.all([SmsReader.drainQueue(), SmsReader.readInbox(since, SCAN_LIMIT)]);
+      const [queued, inbox] = await Promise.all([SmsReader.peekQueue(), SmsReader.readInbox(since, SCAN_LIMIT)]);
       const messages: CapturedSms[] = [...queued, ...inbox].map((m) => ({
         address: m.address,
         body: m.body,
@@ -81,6 +90,8 @@ export function syncSms(db: Db): Promise<number> {
         simSlot: m.simSlot ?? null,
       }));
       const added = await saveCapturedSms(db, messages);
+      // Only now drop them from the native queue: if saving failed they're still there.
+      await SmsReader.ackQueue(queued.length);
       // A full page means there may be more: continue from the newest one next time.
       const newest = inbox.length >= SCAN_LIMIT ? Math.max(...inbox.map((m) => m.date)) : startedAt;
       await setSetting(db, 'sms_last_scan_at', String(Math.round(newest)));
@@ -88,9 +99,15 @@ export function syncSms(db: Db): Promise<number> {
     } catch (e) {
       console.error('SMS sync failed', e);
       return 0;
-    } finally {
-      running = null;
     }
   })();
-  return running;
+  running = run;
+  void run.finally(() => {
+    running = null;
+    if (again) {
+      again = false;
+      void syncSms(db);
+    }
+  });
+  return run;
 }

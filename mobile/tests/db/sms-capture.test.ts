@@ -25,8 +25,10 @@ test('only allow-listed senders are stored; repeats are dropped', async () => {
     "SELECT provider, parser_version, parse_status, review_status FROM sms_messages WHERE sender = 'MobileMoney'",
   );
   assert.deepEqual({ ...row }, { provider: 'mtn', parser_version: 0, parse_status: 'unrecognised', review_status: 'pending' });
-  // The same text on another day is a different payment.
-  assert.equal(await saveCapturedSms(db, [{ address: 'MobileMoney', body, date: at(2026, 12, 19, 9) }]), 1);
+  // The same text a day later is still treated as the same message (36-hour window);
+  // two days later it's a new one. Real MoMo texts differ anyway (transaction ID, balance).
+  assert.equal(await saveCapturedSms(db, [{ address: 'MobileMoney', body, date: at(2026, 12, 19, 9) }]), 0);
+  assert.equal(await saveCapturedSms(db, [{ address: 'MobileMoney', body, date: at(2026, 12, 20, 22) }]), 1);
 });
 
 test('sender matching and fingerprints', () => {
@@ -38,4 +40,13 @@ test('sender matching and fingerprints', () => {
   assert.equal(a, smsFingerprint('mobilemoney', body, at(2026, 12, 18, 23)));
   assert.notEqual(a, smsFingerprint('MobileMoney', body, at(2026, 12, 19, 0)));
   assert.notEqual(a, smsFingerprint('MobileMoney', `${body} `, at(2026, 12, 18, 9)));
+});
+
+test('the same message seen by the receiver and the scan either side of midnight is kept once', async () => {
+  const db = await freshDb();
+  const late = at(2026, 12, 18, 23, 59);
+  assert.equal(await saveCapturedSms(db, [{ address: 'MobileMoney', body, date: late }]), 1);
+  assert.equal(await saveCapturedSms(db, [{ address: 'MOBILEMONEY', body, date: late + 2 * 60_000 }]), 0);
+  // Two days later the same text is a new payment.
+  assert.equal(await saveCapturedSms(db, [{ address: 'MobileMoney', body, date: late + 40 * 3600_000 }]), 1);
 });

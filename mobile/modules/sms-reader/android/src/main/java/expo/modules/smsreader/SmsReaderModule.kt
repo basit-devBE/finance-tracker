@@ -26,9 +26,9 @@ class SmsReaderModule : Module() {
       SmsStore.setAllowList(context, senders)
     }
 
-    /** Messages the receiver queued (app closed or busy). Clears the queue. */
-    AsyncFunction("drainQueue") {
-      val arr = SmsStore.drain(context)
+    /** Messages the receiver queued (app closed or busy). Not cleared until ackQueue. */
+    AsyncFunction("peekQueue") {
+      val arr = SmsStore.peek(context)
       (0 until arr.length()).map { i ->
         val o = arr.getJSONObject(i)
         Bundle().apply {
@@ -41,6 +41,11 @@ class SmsReaderModule : Module() {
       }
     }
 
+    /** The app saved the first `count` queued messages: drop them. */
+    AsyncFunction("ackQueue") { count: Int ->
+      SmsStore.ack(context, count)
+    }
+
     /**
      * Allow-listed messages in the inbox received after `sinceMs` (catch-up scan), oldest first,
      * at most `limit`. Other senders are skipped in the query loop and never returned.
@@ -49,6 +54,7 @@ class SmsReaderModule : Module() {
       val allow = SmsStore.allowList(context)
       val out = mutableListOf<Bundle>()
       if (allow.isEmpty()) return@AsyncFunction out
+      val slots = mutableMapOf<Int, Int?>() // one SubscriptionManager lookup per SIM, not per row
       val uri: Uri = Telephony.Sms.Inbox.CONTENT_URI
       val projection = arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.SUBSCRIPTION_ID)
       context.contentResolver.query(
@@ -67,7 +73,7 @@ class SmsReaderModule : Module() {
             putString("body", c.getString(iBody) ?: "")
             putDouble("date", c.getLong(iDate).toDouble())
             putInt("subscriptionId", subId)
-            SmsStore.slotFor(context, subId)?.let { putInt("simSlot", it) }
+            slots.getOrPut(subId) { SmsStore.slotFor(context, subId) }?.let { putInt("simSlot", it) }
           })
         }
       }

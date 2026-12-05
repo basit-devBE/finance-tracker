@@ -131,7 +131,7 @@ Only messages from **allow-listed senders** (MTN MoMo and Telecel Cash sender ID
 | body | TEXT? | Full text. **Set to null** for `not_money` messages (promos), keeping only the fingerprint. |
 | received_at | INTEGER | |
 | sim_slot | INTEGER? | Which SIM it arrived on: 0 = SIM 1, 1 = SIM 2, null if unknown. Android reports a **subscription ID** (on the live broadcast and in the inbox's `sub_id`), not the slot; capture maps it with `SubscriptionManager.getActiveSubscriptionInfo(id).getSimSlotIndex()` and stores null if that fails (e.g. an old message from a SIM since removed). |
-| fingerprint | TEXT **unique** | Hash of `sender + body + local day of received_at`. There's no exact timestamp, because the live receiver and the inbox scan report slightly different times. A genuinely repeated message on another day is still kept. |
+| fingerprint | TEXT **unique** | Hash of `sender + body + local day of received_at`. There's no exact timestamp, because the live receiver and the inbox scan report slightly different times. A genuinely repeated message on another day is still kept. On top of the fingerprint, a message with the same provider and text as one stored **within 36 hours** is treated as the same message (the receiver and the scan can land either side of midnight). The receiver records when the phone got the message, like the inbox does, not the network's send time. |
 | provider | TEXT? | `mtn` · `telecel` |
 | parser_version | INTEGER | So `unrecognised` messages can be re-parsed when new formats are added. |
 | parse_status | TEXT | `parsed` · `unrecognised` · `not_money` |

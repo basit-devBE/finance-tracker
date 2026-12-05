@@ -29,7 +29,9 @@ class SmsReceiver : BroadcastReceiver() {
     val message = JSONObject()
       .put("address", sender ?: "")
       .put("body", body)
-      .put("date", parts[0].timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis())
+      // When the phone got it (like the inbox's DATE column), not the network's send time,
+      // which can be hours off or in another timezone: both copies must look the same.
+      .put("date", System.currentTimeMillis())
       .put("subscriptionId", subId)
     val slot = SmsStore.slotFor(context, subId)
     if (slot != null) message.put("simSlot", slot)

@@ -16,7 +16,9 @@ type Events = { onSmsArrived(): void };
 
 declare class SmsReaderModule extends NativeModule<Events> {
   setAllowList(senders: string[]): Promise<void>;
-  drainQueue(): Promise<NativeSms[]>;
+  /** Queued messages, oldest first. Call ackQueue(n) once they're saved. */
+  peekQueue(): Promise<NativeSms[]>;
+  ackQueue(count: number): Promise<void>;
   readInbox(sinceMs: number, limit: number): Promise<NativeSms[]>;
   listSenders(): Promise<{ address: string; count: number }[]>;
   getSims(): Promise<NativeSim[]>;
