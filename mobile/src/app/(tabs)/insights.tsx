@@ -20,7 +20,9 @@ const BAR_AREA = 140;
 export default function InsightsScreen() {
   const db = useDb();
   const pending = usePendingDelete();
-  const [offset, setOffset] = useState(0);
+  // The month shown, by its start (null = this month). Not "N months back": that would
+  // silently shift to a different month on the 1st.
+  const [monthKey, setMonthKey] = useState<number | null>(null);
   const [data, setData] = useState<Insights | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [focusTick, setFocusTick] = useState(0);
@@ -28,7 +30,7 @@ export default function InsightsScreen() {
 
   useEffect(() => {
     let alive = true;
-    insightsFor(db, offset)
+    insightsFor(db, monthKey)
       .then((d) => {
         if (!alive) return;
         setData(d);
@@ -42,7 +44,7 @@ export default function InsightsScreen() {
       alive = false;
     };
     // `pending`: refresh once a delete finishes.
-  }, [db, offset, focusTick, pending]);
+  }, [db, monthKey, focusTick, pending]);
 
   if (loadFailed) {
     return (
@@ -55,9 +57,12 @@ export default function InsightsScreen() {
   }
   if (!data) return <Screen title="Insights">{null}</Screen>;
 
-  const year = new Date(data.period.end.getTime() - 1).getFullYear();
+  // Show the year only when the month shown is named in a different year from this month.
+  const showYear = data.year !== data.currentYear;
   const max = Math.max(...data.months.map((m) => m.spent), 1);
-  const said = data.comparison ? comparisonSay(data.comparison) : null;
+  const said = comparisonSay({ ...data.comparison, name: data.name });
+  const goTo = (key: number) => setMonthKey(key === data.currentKey ? null : key);
+  const prevKey = data.months.length > 1 ? data.months[data.months.length - 2].key : null;
 
   return (
     <Screen title="Insights">
@@ -65,34 +70,39 @@ export default function InsightsScreen() {
         <ArrowButton
           label="Previous month"
           disabled={!data.canGoBack}
-          onPress={() => setOffset((o) => o + 1)}
+          onPress={() => prevKey != null && goTo(prevKey)}
           flip={false}
         />
         <View style={styles.monthName}>
           <AppText variant="heading" accessibilityRole="header">
-            {data.name} {year !== new Date().getFullYear() ? year : ''}
+            {showYear ? `${data.name} ${data.year}` : data.name}
           </AppText>
           <AppText variant="caption">{data.offset === 0 ? 'This month so far' : 'Whole month'}</AppText>
         </View>
-        <ArrowButton label="Next month" disabled={data.offset === 0} onPress={() => setOffset((o) => Math.max(0, o - 1))} flip />
+        <ArrowButton
+          label="Next month"
+          disabled={data.offset === 0}
+          // The month after starts where this one ends.
+          onPress={() => goTo(data.period.end.getTime())}
+          flip
+        />
       </View>
 
       <View style={styles.say}>
-        <Pebble mood={data.comparison && data.comparison.spent <= data.comparison.previous ? 'happy' : 'okay'} size={44} />
+        <Pebble
+          mood={data.comparison.previousMonthTotal > 0 && data.comparison.spent <= data.comparison.previous ? 'happy' : 'okay'}
+          size={44}
+        />
         <AppText style={styles.flex}>
-          {said
-            ? said.map((p, i) =>
-                p.bold ? (
-                  <AppText key={i} variant="bodyStrong">
-                    {p.text}
-                  </AppText>
-                ) : (
-                  p.text
-                ),
-              )
-            : data.spent > 0
-              ? `Nothing to compare with yet. Next month I’ll tell you how ${data.name} went.`
-              : `Nothing spent in ${data.name}${data.offset === 0 ? ' yet' : ''}.`}
+          {said.map((p, i) =>
+            p.bold ? (
+              <AppText key={i} variant="bodyStrong">
+                {p.text}
+              </AppText>
+            ) : (
+              p.text
+            ),
+          )}
         </AppText>
       </View>
 
@@ -102,8 +112,7 @@ export default function InsightsScreen() {
             Spent per month
           </AppText>
           <View style={styles.bars}>
-            {data.months.map((m, i) => {
-              const monthOffset = data.offset + (data.months.length - 1 - i);
+            {data.months.map((m) => {
               const h = m.spent > 0 ? Math.max(6, (m.spent / max) * BAR_AREA) : 2;
               return (
                 <Pressable
@@ -111,13 +120,14 @@ export default function InsightsScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`${m.name}: ${formatCedis(m.spent)} spent`}
                   accessibilityState={{ selected: m.selected }}
-                  onPress={() => setOffset(monthOffset)}
+                  accessibilityHint="Shows this month"
+                  onPress={() => goTo(m.key)}
                   style={styles.barCol}>
-                  <AppText variant="caption" color={m.selected ? colors.ink : colors.muted}>
+                  <AppText variant="caption" numberOfLines={1} color={m.selected ? colors.ink : colors.muted}>
                     {compactCedis(m.spent)}
                   </AppText>
                   <View style={[styles.bar, { height: h, opacity: m.selected ? 1 : 0.45 }]} />
-                  <AppText variant={m.selected ? 'label' : 'caption'} color={m.selected ? colors.ink : colors.muted}>
+                  <AppText variant={m.selected ? 'label' : 'caption'} numberOfLines={1} color={m.selected ? colors.ink : colors.muted}>
                     {m.name.slice(0, 3)}
                   </AppText>
                 </Pressable>
@@ -211,7 +221,7 @@ const styles = StyleSheet.create({
   center: { textAlign: 'center' },
   switcher: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   monthName: { alignItems: 'center' },
-  arrow: { width: 44, height: 44, borderRadius: radius.full, backgroundColor: colors.canvas, alignItems: 'center', justifyContent: 'center' },
+  arrow: { width: 48, height: 48, borderRadius: radius.full, backgroundColor: colors.canvas, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.35 },
   flip: { transform: [{ scaleX: -1 }] },
   say: { flexDirection: 'row', alignItems: 'center', gap: space[3], padding: space[4], borderRadius: radius.card, backgroundColor: palette.sky.tint },

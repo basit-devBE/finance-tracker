@@ -5,7 +5,30 @@ import type { Said } from './pebbleSay.ts';
  * Pebble's comparison line on Insights (mockup: "You've spent GH₵214 less than this time in
  * November. Nice."). Kind either way. `partial` = this month so far vs the same days last month.
  */
-export function comparisonSay(c: { spent: number; previous: number; previousName: string; partial: boolean }): Said {
+export function comparisonSay(c: {
+  spent: number;
+  previous: number;
+  previousName: string;
+  partial: boolean;
+  /** Whole previous month; 0 means there's nothing to compare with at all. */
+  previousMonthTotal: number;
+  /** The month shown, for "how December went". */
+  name: string;
+}): Said {
+  if (c.previousMonthTotal === 0) {
+    if (c.spent === 0) return [{ text: `Nothing spent in ${c.name}${c.partial ? ' yet' : ''}.` }];
+    return [
+      {
+        text: c.partial
+          ? `Nothing from ${c.previousName} to compare with. Next month I’ll tell you how ${c.name} went.`
+          : `Nothing spent in ${c.previousName} to compare with.`,
+      },
+    ];
+  }
+  if (c.partial && c.previous === 0) {
+    if (c.spent === 0) return [{ text: `Nothing spent yet. By this time in ${c.previousName}, you hadn’t spent anything either.` }];
+    return [{ text: 'You’ve spent ' }, { text: formatWholeCedis(c.spent), bold: true }, { text: ` so far. By this time in ${c.previousName} you hadn’t spent anything yet.` }];
+  }
   const diff = c.spent - c.previous;
   const when = c.partial ? `this time in ${c.previousName}` : `in ${c.previousName}`;
   // Within 2% (or under GH₵5) reads as "about the same".

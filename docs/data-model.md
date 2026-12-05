@@ -272,7 +272,8 @@ The mascot-moods mockup text will be updated to match this.
 - **Spent per month:** current + previous 5 periods.
 - **In / Out / Kept:** §3.5.
 - **Where it went:** Spent by category, largest first. Shares use largest-remainder rounding, so they add up to exactly 100%.
-- **Comparison line:** Spent in the first *n* days of this period vs the first *n* days of the previous period, where *n* = days elapsed, capped at the previous period's length.
+- **Comparison line:** Spent this period so far vs the previous period up to the same point (same days *and* time of day), capped at the previous period's end. Past months compare whole months. If the previous month had no spending at all, Pebble says there's nothing to compare with yet.
+- **Browsing** remembers the month itself, not "N months back", so the view doesn't shift when a new month starts.
 
 ### 3.9 SMS → transaction
 1. **Arrives** (live) or is **found** by the catch-up scan. Messages from non-allow-listed senders are skipped.
@@ -329,7 +330,7 @@ The mascot-moods mockup text will be updated to match this.
 - **CSV export:** transactions with date, kind, amount (GH₵ decimal), account, to-account, category, payee, note, source. A confirmation warns that the file isn't protected.
 
 ### 3.13 Rounding
-- Money is shown with 2 decimals, except per-day and "usually spend" figures (whole cedis).
+- Money is shown with 2 decimals, except per-day, "usually spend" and the Insights comparison figures (whole cedis).
 - Percentages are rounded with largest-remainder within a breakdown, and with normal rounding elsewhere.
 
 ---
