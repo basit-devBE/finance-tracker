@@ -33,7 +33,9 @@ test('only allow-listed senders are stored; repeats are dropped', async () => {
 
 test('sender matching and fingerprints', () => {
   assert.equal(normalizeSender('T-CASH'), 'tcash');
-  assert.equal(providerForSender('t cash'), 'telecel');
+  assert.equal(providerForSender('t cash'), 'telecel'); // older "T Cash" spelling
+  assert.equal(providerForSender('MTN'), null); // promos
+  assert.equal(providerForSender('Telecel-FBB'), null);
   assert.equal(providerForSender('MOBILEMONEY'), 'mtn');
   assert.equal(providerForSender('Ecobank'), null);
   const a = smsFingerprint('MobileMoney', body, at(2026, 12, 18, 9));

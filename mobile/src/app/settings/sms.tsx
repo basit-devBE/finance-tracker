@@ -48,6 +48,12 @@ export default function SmsSettingsScreen() {
       SmsReader && smsAvailable ? SmsReader.getSims().catch(() => []) : Promise.resolve([]),
       listAccounts(db),
     ]);
+    if (__DEV__) {
+      console.log(`[sms] settings: enabled=${enabled === '1'} granted=${granted} captured=${stats.total}`, {
+        sims: sims.map((x) => `SIM ${x.slot + 1}: ${x.carrier || x.displayName}`),
+        bySim: stats.bySim,
+      });
+    }
     setState({
       enabled: enabled === '1',
       granted,

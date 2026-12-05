@@ -122,7 +122,7 @@ List icons always come from the **category**. There are no per-transaction icons
 - Editing a budget's amount updates `budgets.amount` **and the current period's row only**. Closed periods never change, so raising an amount or switching rollover on later can't rewrite the past.
 
 ### 2.5 `sms_messages`
-Only messages from **allow-listed senders** (MTN MoMo and Telecel Cash sender IDs, confirmed in Phase 7) are ever read or stored. Every other SMS is ignored and never touched.
+Only messages from **allow-listed senders** are ever read or stored. Confirmed on the owner's phone in Phase 7: **`MobileMoney`** (MTN MoMo) and **`T-CASH`** (Telecel Cash; older messages say `T Cash`, compared without spaces or punctuation). Promo senders such as `MTN`, `MTNGhana`, `Telecel` and `Telecel-FBB` are ignored. Every other SMS is ignored and never touched.
 
 | Column | Type | Notes |
 |---|---|---|
