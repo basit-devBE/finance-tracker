@@ -348,7 +348,8 @@ The mascot-moods mockup text will be updated to match this.
   5. If anything fails, put `finance.db.prev` back. Delete it only after a successful open.
 - **Local backup too:** a "Save backup file" option writes the same snapshot to the phone's Downloads (via the share sheet). It works without Google, and it survives a reinstall signed with a different key.
 - **Signing key:** Drive's private app folder is tied to the app's package name and signing key. The release keystore is created once in Phase 9, kept safe, and reused for every build.
-- **Encryption of backups:** *open question for the owner* (see §7).
+- **Encryption of backups:** *decided (owner, 2026-12-05):* **optional passphrase**, off by default. When on, the backup is encrypted (AES-256-GCM, key from the passphrase with PBKDF2-SHA256); the app warns that a forgotten passphrase means the backup can't be restored.
+- **Drive backup:** *decided:* the backup file comes first (Phase 9); automatic Drive backup is added later, once a Google Cloud project is set up.
 - **CSV export:** transactions with date, kind, amount (GH₵ decimal), account, to-account, category, payee, note, source. A confirmation warns that the file isn't protected.
 
 ### 3.13 Rounding
@@ -633,7 +634,7 @@ Building the data layer and its QA review turned up gaps in the rules, not in th
 - Archived items only refused when newly chosen.
 
 ## 7. Open question for the owner
-- **Encrypt Drive backups with a passphrase?** Encrypting makes the backup unreadable even if someone gets into your Google account. The catch: if you forget the passphrase, the backup can't be restored. Without it, the backup sits in the app's private Drive area, protected only by your Google account.
+- ~~Encrypt backups with a passphrase?~~ Decided: optional passphrase (§3.12).
 
 ## 8. Later (parked by the owner)
 - **GCB card debits by SMS.** The owner's phone has messages from sender `GCB Bank` (73 found in Phase 7): debits from the GCB card. Not read for now (GCB stays manual). Adding it later means: allow-list `GCB Bank`, a GCB parser, and routing to the GCB account. The owner may need to adjust alert settings with GCB first.

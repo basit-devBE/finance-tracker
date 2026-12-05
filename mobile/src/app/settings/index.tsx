@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountIcon } from '@/components/AccountIcon';
@@ -13,28 +13,32 @@ import { listAccounts } from '@/db/accounts';
 import { allBalances } from '@/db/balances';
 import { useDb } from '@/db/DbProvider';
 import { resetDatabase } from '@/db/migrate';
-import { getMonthStartDay } from '@/db/settings';
+import { getMonthStartDay, getSetting, setSetting } from '@/db/settings';
+import { canLock, unlockWithDevice } from '@/features/lock/AppLock';
 import type { Account } from '@/db/types';
 import { formatCedis } from '@/lib/money';
 import { ordinal } from '@/lib/period';
-import { colors, space } from '@/theme/tokens';
+import { colors, palette, space } from '@/theme/tokens';
 
 export default function SettingsScreen() {
   const db = useDb();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [balances, setBalances] = useState<Map<number, number>>(new Map());
   const [startDay, setStartDay] = useState(1);
+  const [lockOn, setLockOn] = useState(false);
+  const [lockNote, setLockNote] = useState<string | null>(null);
 
   // Reload whenever the screen comes back into view (after editing an account, etc.).
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      Promise.all([listAccounts(db), allBalances(db), getMonthStartDay(db)])
-        .then(([a, b, d]) => {
+      Promise.all([listAccounts(db), allBalances(db), getMonthStartDay(db), getSetting(db, 'app_lock')])
+        .then(([a, b, d, lock]) => {
           if (!alive) return;
           setAccounts(a);
           setBalances(b);
           setStartDay(d);
+          setLockOn(lock === '1');
         })
         .catch((e) => console.error('Settings failed to load', e));
       return () => {
@@ -75,6 +79,47 @@ export default function SettingsScreen() {
               </View>
             }
             onPress={() => router.push({ pathname: '/account/[id]', params: { id: 'new' } })}
+          />
+        </Group>
+
+        <Group label="Safety">
+          <View style={styles.switchRow}>
+            <View style={styles.flex}>
+              <AppText variant="body">Lock with fingerprint</AppText>
+              <AppText variant="caption">
+                {lockNote ?? 'Asks for your fingerprint (or phone PIN) when the app opens, and after a minute away.'}
+              </AppText>
+            </View>
+            <Switch
+              value={lockOn}
+              accessibilityLabel="Lock with fingerprint"
+              trackColor={{ true: palette.mint.solid, false: colors.trackOff }}
+              thumbColor={colors.card}
+              onValueChange={async (on) => {
+                setLockNote(null);
+                try {
+                  if (on) {
+                    if (!(await canLock())) {
+                      setLockNote('Set up a fingerprint or screen lock in your phone’s Settings first.');
+                      return;
+                    }
+                    // Prove it works before relying on it, so the owner can't lock themselves out.
+                    if (!(await unlockWithDevice('Confirm it’s you to turn on the lock'))) return;
+                  }
+                  await setSetting(db, 'app_lock', on ? '1' : '0');
+                  setLockOn(on);
+                } catch (e) {
+                  console.error('Lock setting failed', e);
+                  setLockNote('Couldn’t change the lock. Please try again.');
+                }
+              }}
+            />
+          </View>
+          <Divider />
+          <ListRow
+            title="Backup & export"
+            subtitle="Save a backup file, restore, or export to a spreadsheet"
+            onPress={() => router.push('/settings/backup')}
           />
         </Group>
 
@@ -121,9 +166,7 @@ export default function SettingsScreen() {
         ) : null}
 
         <Group label="Coming in later updates">
-          <ListRow title="Lock with fingerprint" />
-          <Divider />
-          <ListRow title="Back up to Google Drive" />
+          <ListRow title="Automatic backup to Google Drive" />
         </Group>
       </ScrollView>
     </SafeAreaView>
@@ -145,6 +188,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.paper },
   content: { paddingHorizontal: space[5], paddingBottom: space[10], gap: space[6] },
   group: { gap: space[2] },
+  flex: { flex: 1 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 64, paddingHorizontal: space[5], paddingVertical: space[3] },
   groupLabel: { marginLeft: space[1] },
   plus: { width: 32, height: 32, borderRadius: 10, backgroundColor: colors.canvas, alignItems: 'center', justifyContent: 'center' },
 });
