@@ -155,4 +155,11 @@ test('balance chain: consecutive balances agree when amounts and fees are read r
     msg('Payment made for GHS 5.00 to AMA OWUSU Current Balance: GHS 1.00 . Available Balance: GHS 1.00. Reference: 1. Transaction ID: 10000000004. Fee charged: GHS 0.00 Tax charged: 0.', 4), // a gap
   ]);
   assert.deepEqual([chain.checked, chain.agree, chain.mismatches], [3, 2, [3]]);
+  assert.equal(chain.pairs[2].hiddenCharge, false); // GH₵2.85 off on a GH₵5 payment: a gap, not a fee
+  const fee = balanceChain([
+    msg('Payment received for GHS 100.00 from YAW BOATENG Current Balance: GHS 100.00 . Available Balance: GHS 100.00. Reference: 1. Transaction ID: 10000000001. TRANSACTION FEE: 0.00', 1),
+    // Withdrawal of 50 with an unmentioned 0.75 charge.
+    msg('Cash Out made for GHS 50.00 to KOFI ENTERPRISE. Current Balance: GHS 49.25 Financial Transaction Id: 10000000003. Fee charged: GHS 0.00.', 2),
+  ]);
+  assert.deepEqual(fee.pairs.map((x) => [x.ok, x.hiddenCharge]), [[false, true]]);
 });
