@@ -61,3 +61,19 @@ test('a failed delete brings the row back', async () => {
   assert.equal(errors.mock.callCount(), 1);
   errors.mock.restore();
 });
+
+test('deleting the same row twice (double tap) keeps the Undo window', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const ran: number[] = [];
+    scheduleDelete(5, 'KFC', async () => void ran.push(5));
+    scheduleDelete(5, 'KFC', async () => void ran.push(5));
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(ran, []);
+    assert.equal(undoDelete(), true);
+    mock.timers.tick(10_000);
+    assert.deepEqual(ran, []);
+  } finally {
+    mock.timers.reset();
+  }
+});

@@ -13,9 +13,9 @@ export function netEffect(t: Pick<ListedTransaction, 'kind' | 'amount' | 'fee_to
   return -t.fee_total;
 }
 
-/** The row's main line: what the user wrote, else who, else the category or the transfer. */
+/** The row's main line: who, else what the user wrote, else the category ("Transfer" for transfers). */
 export function txTitle(t: ListedTransaction, accounts: AccountNames): string {
-  const written = t.note?.trim() || t.payee?.trim();
+  const written = t.payee?.trim() || t.note?.trim(); // spec §2.3: payee → note → category
   if (written) return written;
   if (t.kind === 'transfer') return 'Transfer';
   return t.category_name ?? (t.kind === 'income' ? 'Income' : 'Expense');

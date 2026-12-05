@@ -40,7 +40,9 @@ export default function AddScreen() {
 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [kind, setKind] = useState<TxKind>(isKind(params.kind) ? params.kind : 'expense');
+  // Read once: the screen opens on this tab, and params don't change while it's open.
+  const [initialKind] = useState<TxKind>(isKind(params.kind) ? params.kind : 'expense');
+  const [kind, setKind] = useState<TxKind>(initialKind);
   const [amountText, setAmountText] = useState('');
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [accountId, setAccountId] = useState<number | null>(null);
@@ -54,8 +56,12 @@ export default function AddScreen() {
   const [saving, setSaving] = useState(false);
   const [sheet, setSheet] = useState<'date' | 'fee' | 'from' | 'to' | null>(null);
   const [keyboardUp, setKeyboardUp] = useState(false);
-  // Account picks per kind, so flipping Expense → Transfer → Expense doesn't lose them.
-  const suggestions = useRef(new Map<TxKind, { from: number | null; to: number | null }>());
+  // What was picked under each kind, so flipping Expense → Transfer → Expense doesn't lose it.
+  const picks = useRef(new Map<TxKind, { from: number | null; to: number | null; category: number | null }>());
+  // The kind the user is on now; a slow suggestion for a kind they've left is ignored.
+  const kindNow = useRef<TxKind>(initialKind);
+  // The edited entry's own (possibly archived) accounts; others must be active to be picked.
+  const [ownAccounts, setOwnAccounts] = useState<{ from: number | null; to: number | null }>({ from: null, to: null });
 
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
@@ -85,14 +91,14 @@ export default function AddScreen() {
         setOccurredAt(existing.occurred_at);
         setNote(existing.note ?? ''); // the payee (from SMS) is kept as it is
         setFee(existing.fee);
+        kindNow.current = existing.kind;
+        setOwnAccounts({ from: existing.account_id, to: existing.to_account_id });
         // Keep archived items only if this entry already uses them.
         setAccounts(accs.filter((a) => a.archived_at == null || a.id === existing.account_id || a.id === existing.to_account_id));
         setCategories(cats.filter((c) => (c.archived_at == null && !c.hidden) || c.id === existing.category_id));
       } else {
-        const initialKind = isKind(params.kind) ? params.kind : 'expense';
         const s = await suggestedAccounts(db, initialKind);
         if (!alive) return;
-        suggestions.current.set(initialKind, s);
         setAccountId(s.from);
         setToAccountId(s.to);
         setAccounts(accs.filter((a) => a.archived_at == null));
@@ -106,26 +112,31 @@ export default function AddScreen() {
     return () => {
       alive = false;
     };
-    // Load once per screen; params don't change while it's open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, editId]);
+  }, [db, editId, initialKind]);
 
   const switchKind = async (next: TxKind) => {
     if (next === kind) return;
     setError(null);
-    // Categories belong to one kind, so a switch clears the pick (unless going back to it).
-    setCategoryId(null);
+    picks.current.set(kind, { from: accountId, to: toAccountId, category: categoryId });
+    kindNow.current = next;
     setKind(next);
-    if (next === 'income') setFee(0);
-    if (editId != null) {
-      if (next === 'transfer' && toAccountId == null) setToAccountId(accounts.find((a) => a.id !== accountId && a.archived_at == null)?.id ?? null);
+    // The fee stays as it is (spec §3.3: fee rows stay with an entry whose kind changes).
+    const back = picks.current.get(next);
+    // Categories belong to one kind: bring back this kind's earlier pick, if any.
+    setCategoryId(back?.category ?? null);
+    if (back) {
+      setAccountId(back.from ?? accountId);
+      if (next === 'transfer') setToAccountId(back.to);
       return;
     }
-    let s = suggestions.current.get(next);
-    if (!s) {
-      s = await suggestedAccounts(db, next).catch(() => ({ from: accountId, to: null }));
-      suggestions.current.set(next, s);
+    if (editId != null) {
+      if (next === 'transfer' && toAccountId == null) {
+        setToAccountId(accounts.find((a) => a.id !== accountId && a.archived_at == null)?.id ?? null);
+      }
+      return;
     }
+    const s = await suggestedAccounts(db, next).catch(() => ({ from: accountId, to: null }));
+    if (kindNow.current !== next || picks.current.has(next)) return; // the user has moved on
     setAccountId(s.from ?? accountId);
     if (next === 'transfer') setToAccountId(s.to);
   };
@@ -147,7 +158,7 @@ export default function AddScreen() {
         categoryId: kind === 'transfer' ? null : categoryId,
         occurredAt,
         note,
-        fee: kind === 'income' ? 0 : fee,
+        fee,
       };
       if (editId != null) await updateTransaction(db, editId, fields);
       else await createTransaction(db, fields);
@@ -164,11 +175,16 @@ export default function AddScreen() {
   };
 
   const shownCategories = categories.filter((c) => c.kind === kind);
-  const activeAccounts = accounts;
+  // An archived account only shows where this entry already uses it.
+  const activeAccounts = accounts.filter((a) => a.archived_at == null || a.id === ownAccounts.from);
   const accountName = (id: number | null) => accounts.find((a) => a.id === id);
   const typedTooBig = amountText.replace('.', '').length > 9;
   const noAccounts = loaded && accounts.length === 0;
   const notEnoughForTransfer = kind === 'transfer' && accounts.length < 2;
+
+  // Spec §3.2: entries dated before an account was added are already in its opening balance.
+  const involved = (kind === 'transfer' ? [accountId, toAccountId] : [accountId]).map(accountName);
+  const backdated = involved.filter((a): a is Account => !!a && occurredAt < a.opening_at);
 
   const saveLabel = editId != null ? 'Save changes' : `Save ${kind}`;
 
@@ -289,7 +305,7 @@ export default function AddScreen() {
                   setSheet('date');
                 }}
               />
-              {kind !== 'income' ? (
+              {kind !== 'income' || fee > 0 ? (
                 <Chip
                   label={fee ? `Fee ${formatCedis(fee)}` : 'Fee'}
                   accessibilityLabel={fee ? `Fee ${formatCedis(fee)}. Change` : 'Add a fee'}
@@ -311,6 +327,12 @@ export default function AddScreen() {
               returnKeyType="done"
               style={styles.note}
             />
+            {backdated.length ? (
+              <AppText variant="caption">
+                Before you added {backdated.map((a) => a.name).join(' and ')}, so{' '}
+                {backdated.length > 1 ? 'their balances won’t' : 'its balance won’t'} change.
+              </AppText>
+            ) : null}
             {kind === 'transfer' ? (
               <AppText variant="caption">
                 Moving money between your own accounts isn’t spending. Any fee goes to Fees & charges.
@@ -339,7 +361,8 @@ export default function AddScreen() {
           value={startOfDay(new Date(occurredAt))}
           onClose={() => setSheet(null)}
           onPick={(day) => {
-            setOccurredAt((t) => onDay(t, day));
+            // Keep the time of day, but never later than now (picking Today for a late entry).
+            setOccurredAt((t) => Math.min(onDay(t, day), Date.now()));
             setSheet(null);
           }}
         />
@@ -358,7 +381,7 @@ export default function AddScreen() {
         <Sheet visible title={sheet === 'from' ? 'Move money from' : 'Move money to'} onClose={() => setSheet(null)}>
           <View style={styles.pickList}>
             {accounts
-              .filter((a) => a.archived_at == null || a.id === (sheet === 'from' ? accountId : toAccountId))
+              .filter((a) => a.archived_at == null || a.id === (sheet === 'from' ? ownAccounts.from : ownAccounts.to))
               .map((a) => {
                 const selected = (sheet === 'from' ? accountId : toAccountId) === a.id;
                 return (
@@ -441,7 +464,7 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space[2], paddingVertical: space[2] },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   segmented: { flex: 1, flexDirection: 'row', padding: 3, borderRadius: radius.full, backgroundColor: colors.canvas, maxWidth: 300 },
-  segment: { flex: 1, height: 38, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
+  segment: { flex: 1, height: 44, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
   segmentActive: { backgroundColor: colors.card, ...shadow.sm },
   message: { padding: space[6], textAlign: 'center' },
   amount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: space[5], paddingTop: space[4], paddingBottom: space[4], gap: space[1] },

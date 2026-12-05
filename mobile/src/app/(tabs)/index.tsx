@@ -1,25 +1,25 @@
-import { router, useFocusEffect, useNavigation } from "expo-router";
-import type { MaterialTopTabNavigationProp } from "expo-router/js-top-tabs";
-import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { router, useFocusEffect, useNavigation } from 'expo-router';
+import type { MaterialTopTabNavigationProp } from 'expo-router/js-top-tabs';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { AccountIcon } from "@/components/AccountIcon";
-import { AppText } from "@/components/AppText";
-import { Card, Divider } from "@/components/Card";
-import { Icon } from "@/components/Icon";
-import { Pebble, type PebbleMood } from "@/components/Pebble";
-import { Fab } from "@/components/Fab";
-import { Screen } from "@/components/Screen";
-import { TxRow } from "@/components/TxRow";
-import { listAccounts } from "@/db/accounts";
-import { allBalances } from "@/db/balances";
-import { budgetOverview, type Overview } from "@/db/budgets";
-import { useDb } from "@/db/DbProvider";
-import { listTransactions, type ListedTransaction } from "@/db/transactions";
-import type { Account } from "@/db/types";
-import { usePendingDelete } from "@/features/transactions/usePendingDelete";
-import { formatCedis } from "@/lib/money";
-import { colors, palette, radius, shadow, space } from "@/theme/tokens";
+import { AccountIcon } from '@/components/AccountIcon';
+import { AppText } from '@/components/AppText';
+import { Card, Divider } from '@/components/Card';
+import { Fab } from '@/components/Fab';
+import { Icon } from '@/components/Icon';
+import { Pebble, type PebbleMood } from '@/components/Pebble';
+import { Screen } from '@/components/Screen';
+import { TxRow } from '@/components/TxRow';
+import { listAccounts } from '@/db/accounts';
+import { allBalances } from '@/db/balances';
+import { budgetOverview, type Overview } from '@/db/budgets';
+import { useDb } from '@/db/DbProvider';
+import { listTransactions, type ListedTransaction } from '@/db/transactions';
+import type { Account } from '@/db/types';
+import { usePendingDelete } from '@/features/transactions/usePendingDelete';
+import { formatCedis } from '@/lib/money';
+import { colors, palette, radius, shadow, space } from '@/theme/tokens';
 
 type HomeData = {
   overview: Overview;
@@ -32,17 +32,15 @@ type HomeData = {
 
 function greeting(now: Date) {
   const h = now.getHours();
-  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
 export default function HomeScreen() {
   const db = useDb();
-  const navigation =
-    useNavigation<MaterialTopTabNavigationProp<Record<string, undefined>>>();
+  const navigation = useNavigation<MaterialTopTabNavigationProp<Record<string, undefined>>>();
   // While a finger is on the Accounts row, pause tab swiping so the drag always scrolls the
   // tiles (owner request). Swiping anywhere else on Home still changes tab.
-  const holdTiles = (holding: boolean) =>
-    navigation.setOptions({ swipeEnabled: !holding });
+  const holdTiles = (holding: boolean) => navigation.setOptions({ swipeEnabled: !holding });
   const [data, setData] = useState<HomeData | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const pending = usePendingDelete();
@@ -71,7 +69,7 @@ export default function HomeScreen() {
         setLoadFailed(false);
       })
       .catch((e) => {
-        console.error("Home failed to load", e);
+        console.error('Home failed to load', e);
         if (alive) setLoadFailed(true);
       });
     return () => {
@@ -80,44 +78,38 @@ export default function HomeScreen() {
     // `pending`: refresh once a delete finishes (totals and balances change).
   }, [db, focusTick, pending]);
 
-  const recent = (data?.recent ?? [])
-    .filter((t) => t.id !== pending?.id)
-    .slice(0, 5);
+  const recent = (data?.recent ?? []).filter((t) => t.id !== pending?.id).slice(0, 5);
   const hasTransactions = (data?.recent.length ?? 0) > 0;
 
   const now = new Date();
-  const month =
-    data?.overview.periodName ?? now.toLocaleString("en-GB", { month: "long" });
-  const mood: PebbleMood = data?.overview.mood ?? "okay";
+  const month = data?.overview.periodName ?? now.toLocaleString('en-GB', { month: 'long' });
+  const mood: PebbleMood = data?.overview.mood ?? 'okay';
   const [whole, pesewas] = formatCedis(data?.overview.spent ?? 0, {
     symbol: false,
-  }).split(".");
-  const total = data
-    ? data.accounts.reduce((sum, a) => sum + (data.balances.get(a.id) ?? 0), 0)
-    : 0;
+  }).split('.');
+  const total = data ? data.accounts.reduce((sum, a) => sum + (data.balances.get(a.id) ?? 0), 0) : 0;
 
   return (
-    <Screen overlay={<Fab onPress={() => router.push("/add")} />}>
+    <Screen overlay={<Fab onPress={() => router.push('/add')} />}>
       <View style={styles.hello}>
         <View>
           <AppText variant="label" muted>
-            {now.toLocaleDateString("en-GB", {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
+            {now.toLocaleDateString('en-GB', {
+              weekday: 'long',
+              day: 'numeric',
+              month: 'long',
             })}
           </AppText>
           <AppText variant="heading" accessibilityRole="header">
-            {data && !hasTransactions ? "Welcome" : greeting(now)}
+            {data && !hasTransactions ? 'Welcome' : greeting(now)}
           </AppText>
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Settings"
           hitSlop={8}
-          onPress={() => router.push("/settings")}
-          style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.6 }]}
-        >
+          onPress={() => router.push('/settings')}
+          style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.6 }]}>
           <Icon name="gear" />
         </Pressable>
       </View>
@@ -126,10 +118,10 @@ export default function HomeScreen() {
         <Pebble mood={mood} size={56} />
         <AppText style={styles.flex}>
           {loadFailed
-            ? "I couldn’t load your data. Close the app and open it again."
+            ? 'I couldn’t load your data. Close the app and open it again.'
             : data && !hasTransactions
-              ? "Hi! I’m all set. Tap Add to record your first expense."
-              : "Hi! I’m Pebble."}
+              ? 'Hi! I’m all set. Tap Add to record your first expense.'
+              : 'Hi! I’m Pebble.'}
         </AppText>
       </View>
 
@@ -157,8 +149,8 @@ export default function HomeScreen() {
               <Step
                 done
                 title="Add your accounts"
-                subtitle={`${data.accounts.length} account${data.accounts.length === 1 ? "" : "s"} · ${formatCedis(total)}`}
-                onPress={() => router.push("/settings")}
+                subtitle={`${data.accounts.length} account${data.accounts.length === 1 ? '' : 's'} · ${formatCedis(total)}`}
+                onPress={() => router.push('/settings')}
               />
             ) : (
               <Step
@@ -167,8 +159,8 @@ export default function HomeScreen() {
                 subtitle="Where you keep your money"
                 onPress={() =>
                   router.push({
-                    pathname: "/account/[id]",
-                    params: { id: "new" },
+                    pathname: '/account/[id]',
+                    params: { id: 'new' },
                   })
                 }
               />
@@ -178,7 +170,7 @@ export default function HomeScreen() {
               n={2}
               title="Add your first expense"
               subtitle="Or income, or a transfer"
-              onPress={() => router.push("/add")}
+              onPress={() => router.push('/add')}
             />
             <Divider />
             <Step n={3} title="Set a monthly budget" subtitle="Coming soon" />
@@ -199,8 +191,7 @@ export default function HomeScreen() {
             onTouchStart={() => holdTiles(true)}
             onTouchEnd={() => holdTiles(false)}
             onTouchCancel={() => holdTiles(false)}
-            onScrollEndDrag={() => holdTiles(false)}
-          >
+            onScrollEndDrag={() => holdTiles(false)}>
             {data.accounts.map((a) => (
               <Pressable
                 key={a.id}
@@ -208,22 +199,16 @@ export default function HomeScreen() {
                 accessibilityLabel={`${a.name}, ${formatCedis(data.balances.get(a.id) ?? 0)}`}
                 onPress={() =>
                   router.push({
-                    pathname: "/account/[id]",
+                    pathname: '/account/[id]',
                     params: { id: String(a.id) },
                   })
                 }
-                style={({ pressed }) => [
-                  styles.tile,
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
+                style={({ pressed }) => [styles.tile, pressed && { opacity: 0.85 }]}>
                 <AccountIcon initial={a.initial} color={a.color} size={32} />
                 <AppText variant="caption" numberOfLines={1}>
                   {a.name}
                 </AppText>
-                <AppText variant="bodyStrong">
-                  {formatCedis(data.balances.get(a.id) ?? 0)}
-                </AppText>
+                <AppText variant="bodyStrong">{formatCedis(data.balances.get(a.id) ?? 0)}</AppText>
               </Pressable>
             ))}
           </ScrollView>
@@ -240,12 +225,8 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="See all activity"
               hitSlop={8}
-              onPress={() => navigation.navigate("activity")}
-              style={({ pressed }) => [
-                styles.seeAll,
-                pressed && { opacity: 0.6 },
-              ]}
-            >
+              onPress={() => navigation.navigate('activity')}
+              style={({ pressed }) => [styles.seeAll, pressed && { opacity: 0.6 }]}>
               <AppText variant="label" color={colors.violetText}>
                 See all
               </AppText>
@@ -262,7 +243,7 @@ export default function HomeScreen() {
                   accounts={data!.names}
                   onPress={() =>
                     router.push({
-                      pathname: "/transaction/[id]",
+                      pathname: '/transaction/[id]',
                       params: { id: String(t.id) },
                     })
                   }
@@ -296,17 +277,10 @@ function Step({
   const body = (
     <>
       <View style={[styles.num, done && styles.numDone]}>
-        {done ? (
-          <Icon name="check" size={14} />
-        ) : (
-          <AppText variant="label">{n}</AppText>
-        )}
+        {done ? <Icon name="check" size={14} /> : <AppText variant="label">{n}</AppText>}
       </View>
       <View style={styles.flex}>
-        <AppText
-          variant="bodyStrong"
-          color={onPress || done ? colors.ink : colors.muted}
-        >
+        <AppText variant="bodyStrong" color={onPress || done ? colors.ink : colors.muted}>
           {title}
         </AppText>
         <AppText variant="caption">{subtitle}</AppText>
@@ -317,21 +291,13 @@ function Step({
   return onPress ? (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}${done ? ", done" : ""}. ${subtitle}`}
+      accessibilityLabel={`${title}${done ? ', done' : ''}. ${subtitle}`}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.step,
-        pressed && { backgroundColor: colors.canvas },
-      ]}
-    >
+      style={({ pressed }) => [styles.step, pressed && { backgroundColor: colors.canvas }]}>
       {body}
     </Pressable>
   ) : (
-    <View
-      style={styles.step}
-      accessible
-      accessibilityLabel={`${title}. ${subtitle}`}
-    >
+    <View style={styles.step} accessible accessibilityLabel={`${title}. ${subtitle}`}>
       {body}
     </View>
   );
@@ -341,25 +307,25 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   hello: {
     marginTop: space[3],
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   iconBtn: {
     width: 44,
     height: 44,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   say: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space[3],
     marginTop: space[2],
   },
   amountRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: space[1],
     marginTop: space[2],
   },
@@ -367,16 +333,16 @@ const styles = StyleSheet.create({
   currency: { marginTop: space[2] },
   section: { gap: space[3], marginTop: space[2] },
   sectionHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  seeAll: { minHeight: 44, justifyContent: "center" },
+  seeAll: { minHeight: 44, justifyContent: 'center' },
   // Room so the last rows can scroll clear of the Add button.
   last: { marginBottom: 72 },
   step: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space[3],
     paddingHorizontal: space[5],
     paddingVertical: space[4],
@@ -386,8 +352,8 @@ const styles = StyleSheet.create({
     height: 28,
     borderRadius: radius.full,
     backgroundColor: colors.canvas,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   numDone: { backgroundColor: palette.mint.solid },
   // Horizontal ScrollViews clip their content on Android, so give the tiles' soft shadow
@@ -404,9 +370,9 @@ const styles = StyleSheet.create({
     gap: space[1],
     padding: space[4],
     borderRadius: radius.card,
-    borderCurve: "continuous",
+    borderCurve: 'continuous',
     backgroundColor: colors.card,
     ...shadow.md,
   },
-  empty: { padding: space[6], textAlign: "center" },
+  empty: { padding: space[6], textAlign: 'center' },
 });
