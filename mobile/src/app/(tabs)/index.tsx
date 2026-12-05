@@ -20,6 +20,7 @@ import { budgetOverview, type Overview } from '@/db/budgets';
 import { useDb } from '@/db/DbProvider';
 import { listTransactions, type ListedTransaction } from '@/db/transactions';
 import type { Account } from '@/db/types';
+import { MoodSheet } from '@/features/pebble/MoodSheet';
 import { usePendingDelete } from '@/features/transactions/usePendingDelete';
 import { budgetStatus } from '@/lib/budget';
 import { formatCedis, formatCedisShort } from '@/lib/money';
@@ -59,6 +60,7 @@ export default function HomeScreen() {
   const [data, setData] = useState<HomeData | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const pending = usePendingDelete();
+  const [moodSheet, setMoodSheet] = useState(false);
 
   // Reload on focus, so new entries and edits made elsewhere show straight away.
   const [focusTick, setFocusTick] = useState(0);
@@ -151,7 +153,13 @@ export default function HomeScreen() {
       </View>
 
       <View style={styles.say}>
-        <Pebble mood={mood} size={56} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Pebble is feeling ${mood}. How Pebble feels`}
+          onPress={() => setMoodSheet(true)}
+          style={({ pressed }) => pressed && { opacity: 0.7 }}>
+          <Pebble mood={mood} size={56} />
+        </Pressable>
         <AppText style={styles.flex} accessibilityLiveRegion="polite">
           {loadFailed
             ? 'I couldn’t load your data. Close the app and open it again.'
@@ -353,6 +361,7 @@ export default function HomeScreen() {
           )}
         </Card>
       </View>
+      <MoodSheet visible={moodSheet} current={mood} onClose={() => setMoodSheet(false)} />
     </Screen>
   );
 }
