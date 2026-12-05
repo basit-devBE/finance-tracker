@@ -1,0 +1,535 @@
+import { normalizeGhanaPhone } from './phone.ts';
+
+/**
+ * Reads MTN MoMo and Telecel Cash messages (spec §2.5, §3.9). Built from the formats found on
+ * the owner's phone (Phase 8a survey: 766 MTN messages in 119 wordings, 739 Telecel in 90).
+ *
+ * Pure: text in, fields out. Rules are tried in order; the first that matches wins. Messages
+ * that aren't money moving (promos, OTPs, loan status, failures, balance enquiries, and
+ * "echo" messages that repeat a payment already reported by another SMS) are `not_money`, so
+ * nothing is ever counted twice.
+ */
+
+/** Bump when rules change: rows parsed by an older version are re-parsed (spec §2.5). */
+export const PARSER_VERSION = 1;
+
+/** What kind of money movement it was, used to suggest a category or a transfer in Review. */
+export type SmsHint =
+  | 'transfer' // person to person (sent or received)
+  | 'merchant' // paid a business or bill
+  | 'airtime'
+  | 'bundle'
+  | 'cash_out' // withdrew cash at an agent
+  | 'cash_in' // deposited cash at an agent
+  | 'bank' // to or from a bank
+  | 'other_network' // to or from another network's wallet
+  | 'loan' // loan money received
+  | 'loan_repay' // loan or overdraft repaid
+  | 'interest';
+
+export type SmsParsed = {
+  status: 'parsed';
+  direction: 'in' | 'out';
+  /** Pesewas. */
+  amount: number;
+  fee: number;
+  elevy: number;
+  /** Wallet balance after, when the message says (MTN: Current Balance, never Available). */
+  balanceAfter: number | null;
+  counterparty: string | null;
+  counterpartyNumber: string | null;
+  /** 'mtn' | 'telecel' | 'at' | a bank name in lower case (e.g. 'gcb bank'), when stated. */
+  counterpartyNetwork: string | null;
+  reference: string | null;
+  providerTxnId: string | null;
+  /** From the text when it has a date and time, else null (use when it arrived). */
+  occurredAt: number | null;
+  hint: SmsHint;
+};
+
+export type SmsParseResult = SmsParsed | { status: 'not_money' } | { status: 'unrecognised' };
+
+// ---------- small readers ----------
+
+const AMT = String.raw`(\d[\d,]*(?:\.\d+)?)`;
+
+/** "1,234.50" → 123450 pesewas. "-" or missing → 0. */
+export function cedisToPesewas(text: string | undefined | null): number {
+  if (!text) return 0;
+  const n = Number(text.replace(/,/g, ''));
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
+const pick = (body: string, re: RegExp): string | undefined => re.exec(body)?.[1];
+
+/** Acronyms kept in capitals. Not "any short word": Yaw, Ama and Abu are names. */
+const ACRONYMS = new Set(['MTN', 'GCB', 'CBG', 'ECG', 'GWCL', 'DSTV', 'GOTV', 'KFC', 'AT', 'ATM', 'SSNIT', 'NHIS', 'GRA', 'UBA', 'ADB', 'NIB', 'CAL', 'FBN', 'GTB']);
+
+/** "AKOSUA  MENSAH" → "Akosua Mensah", "MTN BUNDLE" → "MTN Bundle". */
+export function titleCase(name: string | undefined | null): string | null {
+  if (!name) return null;
+  const clean = name.replace(/\s+/g, ' ').replace(/^[\s.,-]+|[\s.,-]+$/g, '');
+  if (!clean) return null;
+  return clean
+    .split(' ')
+    .map((w) => (ACRONYMS.has(w.toUpperCase()) || /\d/.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()))
+    .join(' ');
+}
+
+const NETWORKS: [RegExp, string][] = [
+  [/MTN MOBILE MONEY|\bMTN\b/i, 'mtn'],
+  [/VODAFONE|TELECEL/i, 'telecel'],
+  [/AIRTELTIGO|\bAT MONEY\b/i, 'at'],
+];
+
+function networkOf(text: string | undefined): string | null {
+  if (!text) return null;
+  const bank = /from ([A-Z][A-Za-z]+(?: [A-Z][A-Za-z]+)? Bank)\b/i.exec(text)?.[1];
+  if (bank) return bank.toLowerCase();
+  for (const [re, name] of NETWORKS) if (re.test(text)) return name;
+  return null;
+}
+
+/**
+ * Dates as these messages write them: "2026-12-04 09:21:41", "04/12/2026 14:03", ISO
+ * "2026-12-04T09:21:41.123Z". Day first for slashes (Ghana). Null if absent or nonsense.
+ */
+export function parseSmsDate(body: string): number | null {
+  const iso = /(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/.exec(body)?.[1];
+  if (iso) {
+    const t = Date.parse(iso);
+    return Number.isFinite(t) ? t : null;
+  }
+  const m =
+    /(\d{4})-(\d{1,2})-(\d{1,2})[ ,]*(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)?/i.exec(body) ??
+    null;
+  const s = m
+    ? { y: +m[1], mo: +m[2], d: +m[3], h: +m[4], mi: +m[5], se: +(m[6] ?? 0), ap: m[7] }
+    : (() => {
+        const x = /(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})[ ,]*(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AP]M)?/i.exec(body);
+        if (!x) return null;
+        const y = +x[3] < 100 ? 2000 + +x[3] : +x[3];
+        return { y, mo: +x[2], d: +x[1], h: +x[4], mi: +x[5], se: +(x[6] ?? 0), ap: x[7] };
+      })();
+  if (!s) return null;
+  let h = s.h;
+  if (s.ap) h = (h % 12) + (/p/i.test(s.ap) ? 12 : 0);
+  if (s.mo < 1 || s.mo > 12 || s.d < 1 || s.d > 31 || h > 23 || s.mi > 59) return null;
+  const t = new Date(s.y, s.mo - 1, s.d, h, s.mi, s.se).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+type Fields = Omit<SmsParsed, 'status' | 'occurredAt'> & { occurredAt?: number | null };
+
+function done(body: string, f: Fields): SmsParsed {
+  return { status: 'parsed', ...f, occurredAt: f.occurredAt === undefined ? parseSmsDate(body) : f.occurredAt };
+}
+
+const base = (direction: 'in' | 'out', hint: SmsHint): Fields => ({
+  direction,
+  amount: 0,
+  fee: 0,
+  elevy: 0,
+  balanceAfter: null,
+  counterparty: null,
+  counterpartyNumber: null,
+  counterpartyNetwork: null,
+  reference: null,
+  providerTxnId: null,
+  hint,
+});
+
+const ref = (body: string): string | null => {
+  const r = pick(body, /\b(?:Reference|Ref):\s*([^.]*?)\s*(?:\.\s|\.$|$)/i)?.trim();
+  return r && r !== '-' ? r : null;
+};
+
+// ---------- not money ----------
+
+const NOT_MONEY: RegExp[] = [
+  /\bOTP\b|one[- ]time (?:pin|password)/i,
+  /\bhas failed\b|Transaction failed/i,
+  /wallet balance is GHS/i, // balance enquiry
+  /You have received airtime of/i, // airtime, not money
+  /^Date: .*Transaction ID: .*Status:/i, // statement
+  // Echoes of a payment another SMS already reports (would double count):
+  /successfully purchased GHS .* Airtime from/i, // MTN vendor receipt after "Your payment … to MTN AIRTIME"
+  /^Payout of .* for loan id/i, // repeats "You have received … from XTRACASH"
+  /^Your repayment of .* for loan id/i, // repeats "You have transferred … to XTRACASH"
+  /\bhas been used on FRI:|You have used .* on FRI:/i, // MoMo Boost/XtraBalance draw: the payment SMS reports it
+  /loan (?:with id .* has been closed|application|repayment status)/i,
+  /requested link to account|preapproval|credential .* revoked/i,
+  /bundle purchase request .* has been received/i, // pending; see below for the balance-bearing form
+];
+
+/** No money words: promos, notices. */
+const looksLikePromo = (body: string) => !/\b(Transaction|Financial|Confirmed|balance)\b/i.test(body);
+
+// ---------- MTN ----------
+
+function parseMtn(b: string): SmsParseResult {
+  const balanceCurrent = cedisToPesewas(pick(b, new RegExp(String.raw`Current Balance:?\s*GHS\s*${AMT}`, 'i')));
+  const balanceNew =
+    pick(b, new RegExp(String.raw`new balance:?\s*GHS\s*${AMT}`, 'i')) ??
+    pick(b, new RegExp(String.raw`new balance:?\s*${AMT}\s*GHS`, 'i'));
+  const balance = /Current Balance/i.test(b) ? balanceCurrent : balanceNew != null ? cedisToPesewas(balanceNew) : null;
+  const txn =
+    pick(b, /Financial Transaction Id:?\s*(\d{6,})/i) ?? pick(b, /Transaction Id:?\s*(\d{6,})/i) ?? null;
+  const feeCharged = cedisToPesewas(pick(b, new RegExp(String.raw`Fee (?:charged|was):?\s*GHS\s*${AMT}`, 'i')) ?? pick(b, new RegExp(String.raw`TRANSACTION FEE(?: IS)?:?\s*${AMT}`, 'i')) ?? pick(b, new RegExp(String.raw`Fee was\s*${AMT}\s*GHS`, 'i')));
+  const tax = cedisToPesewas(pick(b, new RegExp(String.raw`Tax (?:charged|was):?\s*(?:GHS\s*)?${AMT}`, 'i')));
+
+  // "Payment made for GHS X to NAME[.] Current Balance …" (person to person, out)
+  let m = new RegExp(String.raw`^Payment made for GHS\s*${AMT} to (.+?)\s*\.?\s*Current Balance`, 'i').exec(b);
+  if (m) {
+    const who = m[2];
+    const phone = /(0\d{9}|233\d{9})\s*$/.exec(who)?.[1];
+    return done(b, {
+      ...base('out', 'transfer'),
+      amount: cedisToPesewas(m[1]),
+      fee: feeCharged,
+      elevy: tax,
+      balanceAfter: balance,
+      counterparty: titleCase(phone ? who.replace(phone, '') : who),
+      counterpartyNumber: phone ? normalizeGhanaPhone(phone) : null,
+      reference: ref(b),
+      providerTxnId: txn,
+    });
+  }
+
+  // "Payment for GHS X to MERCHANT .Current Balance: …" (merchant, bills, bundles, loan account)
+  m = new RegExp(String.raw`^Payment for GHS\s*${AMT} to (.+?)\s*\.?\s*(?:Current )?Balance`, 'i').exec(b);
+  if (m) {
+    const to = m[2];
+    const hint: SmsHint = /BUNDLE/i.test(to) ? 'bundle' : /Loan Account/i.test(to) ? 'loan_repay' : 'merchant';
+    return done(b, {
+      ...base('out', hint),
+      amount: cedisToPesewas(m[1]),
+      fee: feeCharged,
+      elevy: tax,
+      balanceAfter: cedisToPesewas(pick(b, new RegExp(String.raw`Balance:?\s*GHS\s*${AMT}`, 'i'))),
+      counterparty: titleCase(to),
+      providerTxnId: txn,
+    });
+  }
+
+  // "Payment received for GHS X from NAME Current Balance …"
+  m = new RegExp(String.raw`^Payment received for GHS\s*${AMT} from (.+?)\s*Current Balance`, 'i').exec(b);
+  if (m) {
+    const from = m[2];
+    const reference = ref(b);
+    const network = networkOf(reference ?? undefined);
+    const hint: SmsHint = /^Loan Account$/i.test(from)
+      ? 'loan'
+      : /^Interest Payments$/i.test(from)
+        ? 'interest'
+        : network && network !== 'mtn'
+          ? network.endsWith('bank')
+            ? 'bank'
+            : 'other_network'
+          : 'transfer';
+    const phone = /\b(0\d{9}|233\d{9})\b/.exec(reference ?? '')?.[1];
+    return done(b, {
+      ...base('in', hint),
+      amount: cedisToPesewas(m[1]),
+      fee: feeCharged,
+      balanceAfter: balance,
+      counterparty: titleCase(from),
+      counterpartyNumber: phone ? normalizeGhanaPhone(phone) : null,
+      counterpartyNetwork: network,
+      reference,
+      providerTxnId: txn,
+    });
+  }
+
+  // "Cash Out made for GHS X to AGENT. Current Balance: GHS B …"
+  m = new RegExp(String.raw`^Cash Out made for GHS\s*${AMT} to (.+?)\s*\.?\s*Current Balance`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('out', 'cash_out'),
+      amount: cedisToPesewas(m[1]),
+      fee: feeCharged,
+      balanceAfter: balance,
+      counterparty: titleCase(m[2].replace(/\.\(.*?\)$/, '')),
+      providerTxnId: txn,
+    });
+  }
+
+  // "Cash In received for GHS X from AGENT. Current Balance GHS B …"
+  m = new RegExp(String.raw`^Cash In received for GHS\s*${AMT} from (.+?)\.\s*Current Balance`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('in', 'cash_in'),
+      amount: cedisToPesewas(m[1]),
+      fee: feeCharged,
+      balanceAfter: cedisToPesewas(pick(b, new RegExp(String.raw`Current Balance:?\s*GHS\s*${AMT}`, 'i'))),
+      counterparty: titleCase(m[2]),
+      providerTxnId: txn,
+    });
+  }
+
+  // "Your payment of GHS X to TARGET has been completed at DATE …"
+  m = new RegExp(String.raw`^Your payment of GHS\s*${AMT} to (.+?) has been completed`, 'i').exec(b);
+  if (m) {
+    const to = m[2].trim();
+    const reference = ref(b);
+    const hint: SmsHint = /AIRTIME/i.test(to)
+      ? 'airtime'
+      : /TELECEL PUSH|VODAFONE/i.test(to)
+        ? 'other_network'
+        : /BANKPUSH/i.test(to)
+          ? 'bank'
+          : 'merchant';
+    const refParts = (reference ?? '').split(',').map((x) => x.trim());
+    const refPhone = refParts.find((x) => /^(0\d{9}|233\d{9})$/.test(x));
+    return done(b, {
+      ...base('out', hint),
+      amount: cedisToPesewas(m[1]),
+      fee: feeCharged,
+      elevy: tax,
+      balanceAfter: balance,
+      // For pushes the person is in the reference ("NAME,PHONE,…"), not the target.
+      counterparty: hint === 'other_network' || hint === 'bank' ? titleCase(refParts[0] || null) : titleCase(to),
+      counterpartyNumber: refPhone ? normalizeGhanaPhone(refPhone) : null,
+      counterpartyNetwork: hint === 'other_network' ? 'telecel' : null,
+      reference,
+      providerTxnId: txn,
+    });
+  }
+
+  // "You have transferred GHS X to NAME from your mobile money account …"
+  m = new RegExp(String.raw`^You have transferred (?:GHS\s*)?${AMT}(?:\s*GHS)? to (.+?)\s*\.?\s*(?:\(.*?\)\s*)?from your mobile money account`, 'i').exec(b);
+  if (m) {
+    const to = m[2];
+    return done(b, {
+      ...base('out', /XTRACASH/i.test(to) ? 'loan_repay' : 'transfer'),
+      amount: cedisToPesewas(m[1]),
+      balanceAfter: balance,
+      counterparty: titleCase(to),
+      providerTxnId: txn,
+    });
+  }
+
+  // "You have received X GHS from SENDER . on your mobile money account …"
+  m = new RegExp(String.raw`^You have received ${AMT} GHS from (.+?)\s*\.?\s*on your mobile money account`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('in', /XTRACASH/i.test(m[2]) ? 'loan' : 'transfer'),
+      amount: cedisToPesewas(m[1]),
+      balanceAfter: balance,
+      counterparty: titleCase(m[2]),
+      providerTxnId: txn,
+    });
+  }
+
+  // "Cash transfer recieved: You have received X GHS in a cash transfer …"
+  m = new RegExp(String.raw`You have received ${AMT} GHS in a cash transfer`, 'i').exec(b);
+  if (m) {
+    return done(b, { ...base('in', 'cash_in'), amount: cedisToPesewas(m[1]), fee: feeCharged, balanceAfter: balance, providerTxnId: txn });
+  }
+
+  // "Y'ello. You have Paid GHS X to Merchant N …"
+  m = new RegExp(String.raw`You have Paid GHS\s*${AMT} to (.+?) on your mobile money account`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('out', 'merchant'),
+      amount: cedisToPesewas(m[1]),
+      fee: feeCharged,
+      balanceAfter: balance,
+      counterparty: titleCase(m[2]),
+      providerTxnId: txn,
+    });
+  }
+
+  // "… NAME has sent GHS X to your account (FRI:…) through operation TRANSFER …" (banks, lenders)
+  m = new RegExp(String.raw`([A-Za-z][A-Za-z .&'-]*?) has sent GHS\s*${AMT} to your account`, 'i').exec(b);
+  if (m) {
+    const from = m[1].trim();
+    return done(b, {
+      ...base('in', /bank/i.test(from) ? 'bank' : 'transfer'),
+      amount: cedisToPesewas(m[2]),
+      counterparty: titleCase(from),
+      counterpartyNetwork: /bank/i.test(from) ? from.toLowerCase() : null,
+      providerTxnId: txn,
+    });
+  }
+
+  // "An amount X GHS has been repaid from your account …" (overdraft repaid)
+  m = new RegExp(String.raw`^An amount ${AMT} GHS has been repaid from your account`, 'i').exec(b);
+  if (m) {
+    return done(b, { ...base('out', 'loan_repay'), amount: cedisToPesewas(m[1]), counterparty: 'MoMo Boost', providerTxnId: txn });
+  }
+
+  // "Partial/Final debt collection of X GHS for loan id … to XTRACASH …"
+  m = new RegExp(String.raw`debt collection of ${AMT} GHS for loan id .*? to (\S+)`, 'i').exec(b);
+  if (m) {
+    return done(b, { ...base('out', 'loan_repay'), amount: cedisToPesewas(m[1]), counterparty: titleCase(m[2]), providerTxnId: txn });
+  }
+
+  return looksLikePromo(b) ? { status: 'not_money' } : { status: 'unrecognised' };
+}
+
+// ---------- Telecel ----------
+
+function parseTelecel(b: string): SmsParseResult {
+  const txn = pick(b, /^(\d{8,})\s+Confirmed/i) ?? pick(b, /^(\d{8,})\s+confirmed/i) ?? null;
+  const balanceText =
+    pick(b, new RegExp(String.raw`Telecel Cash balance is GHS\s*${AMT}`, 'i')) ??
+    pick(b, new RegExp(String.raw`Your balance is GHS\s*${AMT}`, 'i')) ??
+    pick(b, new RegExp(String.raw`account balance is now GHS\s*${AMT}`, 'i'));
+  const balance = balanceText != null ? cedisToPesewas(balanceText) : null;
+  const fee = cedisToPesewas(pick(b, new RegExp(String.raw`You were charged GHS\s*${AMT}`, 'i')));
+  const elevy = cedisToPesewas(pick(b, new RegExp(String.raw`E-levy charge is GHS\s*${AMT}`, 'i')));
+
+  // "You bought GHS X of airtime for PHONE …"
+  let m = new RegExp(String.raw`You bought GHS\s*${AMT} of airtime for (\S+)`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('out', 'airtime'),
+      amount: cedisToPesewas(m[1]),
+      balanceAfter: balance,
+      counterpartyNumber: normalizeGhanaPhone(m[2]),
+      providerTxnId: txn,
+    });
+  }
+
+  // "GHS X sent to PHONE[ -] NAME [on MTN MOBILE MONEY] on DATE …"
+  m = new RegExp(String.raw`GHS\s*${AMT} sent to (\S+)\s*-?\s*(.+?) on (?:(MTN MOBILE MONEY|AIRTELTIGO MONEY|AT MONEY|[A-Z][A-Z ]+?) on )?\d`, 'i').exec(b);
+  if (m) {
+    const network = m[4] ? networkOf(m[4]) : 'telecel';
+    return done(b, {
+      ...base('out', network && network !== 'telecel' ? 'other_network' : 'transfer'),
+      amount: cedisToPesewas(m[1]),
+      fee,
+      elevy,
+      balanceAfter: balance,
+      counterparty: titleCase(m[3]),
+      counterpartyNumber: normalizeGhanaPhone(m[2]),
+      counterpartyNetwork: network,
+      reference: ref(b),
+      providerTxnId: txn,
+    });
+  }
+
+  // "GHS X paid to CODE - NAME on DATE …" (merchant / airtime purchase)
+  m = new RegExp(String.raw`GHS\s*${AMT} paid to \S+\s*-\s*(.+?) on \d`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('out', /Airtime/i.test(m[2]) ? 'airtime' : /Inv\.Debit/i.test(m[2]) ? 'merchant' : 'merchant'),
+      amount: cedisToPesewas(m[1]),
+      fee,
+      elevy,
+      balanceAfter: balance,
+      counterparty: titleCase(m[2]),
+      reference: ref(b),
+      providerTxnId: txn,
+    });
+  }
+
+  // "You have withdrawn GHS X from AGENT - NAME on DATE …"
+  m = new RegExp(String.raw`You have withdrawn GHS\s*${AMT} from \S+\s*-\s*(.+?)\s*\.?\s*on \d`, 'i').exec(b);
+  if (m) {
+    return done(b, { ...base('out', 'cash_out'), amount: cedisToPesewas(m[1]), fee, balanceAfter: balance, counterparty: titleCase(m[2]), providerTxnId: txn });
+  }
+
+  // "Your bundle purchase request of GHS X … Your new Telecel Cash balance is GHS B."
+  // (The request carries the balance after; treat it as the purchase.)
+  m = new RegExp(String.raw`bundle purchase request of GHS\s*${AMT}`, 'i').exec(b);
+  if (m && balance != null) {
+    return done(b, { ...base('out', 'bundle'), amount: cedisToPesewas(m[1]), balanceAfter: balance, counterparty: 'Telecel bundle', providerTxnId: txn });
+  }
+
+  // "You have received GHS X from MTN MOBILE MONEY with transaction reference: Transfer From: NAME on …"
+  m = new RegExp(String.raw`You have received GHS\s*${AMT} from (MTN MOBILE MONEY|AIRTELTIGO MONEY|AT MONEY) with transaction reference: Transfer From:\s*(.+?) on \d`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('in', 'other_network'),
+      amount: cedisToPesewas(m[1]),
+      balanceAfter: balance,
+      counterparty: titleCase(m[3]),
+      counterpartyNetwork: networkOf(m[2]),
+      reference: ref(b),
+      providerTxnId: txn,
+    });
+  }
+
+  // "You have received GHS X from ********1234-NAME on …" (from a bank account)
+  m = new RegExp(String.raw`You have received GHS\s*${AMT} from \*+\d*-(.+?) on \d`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('in', 'bank'),
+      amount: cedisToPesewas(m[1]),
+      balanceAfter: balance,
+      counterparty: titleCase(m[2]),
+      counterpartyNetwork: 'bank',
+      reference: ref(b),
+      providerTxnId: txn,
+    });
+  }
+
+  // "You have received GHS X from PHONE - NAME on …"
+  m = new RegExp(String.raw`You have received GHS\s*${AMT} from (\d{9,12})\s*-\s*(.+?) on \d`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('in', 'transfer'),
+      amount: cedisToPesewas(m[1]),
+      balanceAfter: balance,
+      counterparty: titleCase(m[3]),
+      counterpartyNumber: normalizeGhanaPhone(m[2]),
+      counterpartyNetwork: 'telecel',
+      reference: ref(b),
+      providerTxnId: txn,
+    });
+  }
+
+  // "You have received GHS X Ready Loan, from CBG … Your Loan Processing Fee:GHS F"
+  m = new RegExp(String.raw`You have received GHS\s*${AMT} Ready Loan`, 'i').exec(b);
+  if (m) {
+    return done(b, {
+      ...base('in', 'loan'),
+      amount: cedisToPesewas(m[1]),
+      fee: cedisToPesewas(pick(b, new RegExp(String.raw`Processing Fee:?\s*GHS\s*${AMT}`, 'i'))),
+      balanceAfter: balance,
+      counterparty: 'Ready Loan',
+      providerTxnId: txn,
+    });
+  }
+
+  // "You have received GHS X as payment from NAME on …"
+  m = new RegExp(String.raw`You have received GHS\s*${AMT} as payment from (.+?) on \d`, 'i').exec(b);
+  if (m) {
+    return done(b, { ...base('in', 'transfer'), amount: cedisToPesewas(m[1]), balanceAfter: balance, counterparty: titleCase(m[2]), providerTxnId: txn });
+  }
+
+  // "On DATE at TIME, a deposit of GHS X was made to your account from NAME."
+  m = new RegExp(String.raw`a deposit of GHS\s*${AMT} was made to your account from (.+?)\s*\.`, 'i').exec(b);
+  if (m) {
+    return done(b, { ...base('in', 'cash_in'), amount: cedisToPesewas(m[1]), balanceAfter: balance, counterparty: titleCase(m[2]), providerTxnId: txn });
+  }
+
+  // "You have paid off GHS X … Loan … from CBG" / "You have paid your GHS X Ready Loan default charge"
+  m = new RegExp(String.raw`You have paid (?:off|your) GHS\s*${AMT}`, 'i').exec(b);
+  if (m) {
+    return done(b, { ...base('out', 'loan_repay'), amount: cedisToPesewas(m[1]), balanceAfter: balance, counterparty: 'Ready Loan', providerTxnId: txn });
+  }
+
+  // "You have purchased ITEM from NAME (Shortcode N) for GHS X. Your account balance is now GHS B."
+  m = new RegExp(String.raw`You have purchased .+? from (.+?) \(Shortcode \d+\) for GHS\s*${AMT}`, 'i').exec(b);
+  if (m) {
+    return done(b, { ...base('out', 'merchant'), amount: cedisToPesewas(m[2]), balanceAfter: balance, counterparty: titleCase(m[1]), providerTxnId: txn });
+  }
+
+  return looksLikePromo(b) ? { status: 'not_money' } : { status: 'unrecognised' };
+}
+
+/** Read one message. `provider` comes from the sender (allow-list). */
+export function parseSms(provider: 'mtn' | 'telecel', body: string): SmsParseResult {
+  const b = body.replace(/\s+/g, ' ').trim();
+  if (!b) return { status: 'not_money' };
+  if (NOT_MONEY.some((re) => re.test(b))) {
+    // A bundle request that states the new balance is the purchase itself (handled below).
+    if (!(provider === 'telecel' && /bundle purchase request/i.test(b) && /balance is GHS/i.test(b))) return { status: 'not_money' };
+  }
+  const r = provider === 'mtn' ? parseMtn(b) : parseTelecel(b);
+  if (r.status === 'parsed' && r.amount <= 0) return { status: 'unrecognised' };
+  return r;
+}

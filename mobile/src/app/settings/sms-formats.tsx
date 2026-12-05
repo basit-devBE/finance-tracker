@@ -7,12 +7,14 @@ import { AppText } from '@/components/AppText';
 import { Button } from '@/components/Button';
 import { smsAvailable, smsPermissionGranted } from '@/features/sms/sync';
 import { ALL_SENDERS, providerForSender } from '@/lib/smsSenders';
+import { parseSms } from '@/lib/smsParser';
 import { groupTemplates, type TemplateGroup } from '@/lib/smsTemplate';
 import { colors, radius, space } from '@/theme/tokens';
 
 import { SmsReader } from '../../../modules/sms-reader';
 
 type Survey = { provider: string; total: number; groups: TemplateGroup[] }[];
+type Coverage = { provider: string; total: number; parsed: number; notMoney: number; unrecognised: TemplateGroup[] }[];
 
 /**
  * DEVELOPMENT ONLY (Phase 8a): the formats of the owner's MoMo messages, anonymised on the phone
@@ -22,6 +24,7 @@ export default function SmsFormatsScreen() {
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [coverage, setCoverage] = useState<Coverage | null>(null);
 
   const run = async () => {
     if (!SmsReader || !smsAvailable) return setError('Needs the installed app build.');
@@ -55,6 +58,43 @@ export default function SmsFormatsScreen() {
     }
   };
 
+  /** Run the parser over every MoMo message on the phone (nothing saved) and report what it read. */
+  const check = async () => {
+    if (!SmsReader || !smsAvailable) return setError('Needs the installed app build.');
+    if (!(await smsPermissionGranted())) return setError('Turn on SMS reading first (Settings → Read payment SMS).');
+    setBusy(true);
+    setError(null);
+    try {
+      await SmsReader.setAllowList(ALL_SENDERS);
+      const all = await SmsReader.readInbox(0, 10_000);
+      const result: Coverage = [];
+      for (const provider of ['mtn', 'telecel'] as const) {
+        const bodies = all.filter((m) => providerForSender(m.address) === provider).map((m) => m.body);
+        let parsed = 0;
+        let notMoney = 0;
+        const unknown: string[] = [];
+        for (const b of bodies) {
+          const r = parseSms(provider, b);
+          if (r.status === 'parsed') parsed++;
+          else if (r.status === 'not_money') notMoney++;
+          else unknown.push(b);
+        }
+        const name = provider === 'mtn' ? 'MTN MoMo' : 'Telecel Cash';
+        result.push({ provider: name, total: bodies.length, parsed, notMoney, unrecognised: groupTemplates(unknown) });
+      }
+      setCoverage(result);
+      for (const p of result) {
+        console.log(`[sms-parse] ${p.provider}: ${p.total} messages · ${p.parsed} read · ${p.notMoney} not money · ${p.total - p.parsed - p.notMoney} not understood`);
+        p.unrecognised.forEach((g, i) => console.log(`[sms-parse] ${p.provider} unknown #${i + 1} ×${g.count}: ${g.template}`));
+      }
+    } catch (e) {
+      console.error('Parser check failed', e);
+      setError('Couldn’t read the messages. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
       <AppBar title="Message formats (test)" />
@@ -64,6 +104,23 @@ export default function SmsFormatsScreen() {
           ID, URL) on the phone before anything is shown or logged.
         </AppText>
         <Button label={survey ? 'Run again' : 'Survey my messages'} loading={busy} onPress={() => void run()} />
+        <Button label="Check the parser" variant="soft" loading={busy} onPress={() => void check()} />
+        {coverage?.map((p) => (
+          <View key={p.provider} style={styles.group}>
+            <AppText variant="heading">{p.provider}</AppText>
+            <AppText variant="label">
+              {p.total} messages · {p.parsed} read · {p.notMoney} not money · {p.total - p.parsed - p.notMoney} not understood
+            </AppText>
+            {p.unrecognised.map((g, i) => (
+              <View key={i} style={styles.row}>
+                <AppText variant="caption">
+                  Not understood · {g.count}×
+                </AppText>
+                <AppText variant="label">{g.template}</AppText>
+              </View>
+            ))}
+          </View>
+        ))}
         {error ? (
           <AppText variant="label" color={colors.dangerText}>
             {error}

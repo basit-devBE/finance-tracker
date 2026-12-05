@@ -1,14 +1,42 @@
+import { PARSER_VERSION, parseSms } from '../lib/smsParser.ts';
 import { providerForSender, smsFingerprint } from '../lib/smsSenders.ts';
-import type { Db } from './db.ts';
+import type { BindValue, Db } from './db.ts';
 
 /** A message as captured from the phone (live receiver or inbox scan). */
 export type CapturedSms = { address: string; body: string; date: number; simSlot?: number | null };
 
 /**
- * Phase 7 stores raw messages only. `parser_version = 0` + `unrecognised` means "not parsed
- * yet": the Phase 8 parser picks up every row below its version (spec §2.5 parser_version).
+ * The parser fields for a message, as stored (spec §2.5). `not_money` keeps no text, only the
+ * fingerprint, and is never offered in Review.
  */
-export const CAPTURE_PARSER_VERSION = 0;
+function parsedColumns(provider: 'mtn' | 'telecel', body: string, receivedAt: number) {
+  const r = parseSms(provider, body);
+  if (r.status !== 'parsed') {
+    return {
+      body: r.status === 'not_money' ? null : body,
+      parse_status: r.status,
+      review_status: r.status === 'not_money' ? 'ignored' : 'pending',
+      direction: null, amount: null, fee: null, elevy: null, balance_after: null,
+      counterparty: null, counterparty_number: null, counterparty_network: null,
+      reference: null, provider_txn_id: null, occurred_at: receivedAt,
+    };
+  }
+  // A date in the text more than 2 days from arrival is a misread; trust the arrival time.
+  const occurred = r.occurredAt != null && Math.abs(r.occurredAt - receivedAt) < 2 * 86_400_000 ? r.occurredAt : receivedAt;
+  return {
+    body,
+    parse_status: 'parsed',
+    review_status: 'pending',
+    direction: r.direction, amount: r.amount, fee: r.fee, elevy: r.elevy, balance_after: r.balanceAfter,
+    counterparty: r.counterparty, counterparty_number: r.counterpartyNumber, counterparty_network: r.counterpartyNetwork,
+    reference: r.reference, provider_txn_id: r.providerTxnId, occurred_at: occurred,
+  };
+}
+
+const PARSED_COLS = [
+  'body', 'parse_status', 'review_status', 'direction', 'amount', 'fee', 'elevy', 'balance_after',
+  'counterparty', 'counterparty_number', 'counterparty_network', 'reference', 'provider_txn_id', 'occurred_at',
+] as const;
 
 /** Same sender + text within this long is one message seen twice (spec §2.5). */
 export const DUPLICATE_WINDOW_MS = 36 * 60 * 60 * 1000;
@@ -32,12 +60,17 @@ export async function saveCapturedSms(db: Db, messages: CapturedSms[], now: numb
         [provider, m.body, Math.round(m.date), DUPLICATE_WINDOW_MS],
       );
       if (twin) continue;
+      const receivedAt = Math.round(m.date);
+      const cols = parsedColumns(provider, m.body, receivedAt);
+      // OR IGNORE: same fingerprint, or the same provider transaction ID already stored (spec §2.5).
       const { changes } = await tx.run(
         `INSERT OR IGNORE INTO sms_messages
-           (sender, body, received_at, sim_slot, fingerprint, provider, parser_version, parse_status,
-            review_status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'unrecognised', 'pending', ?)`,
-        [m.address, m.body, Math.round(m.date), slot, smsFingerprint(m.address, m.body, m.date), provider, CAPTURE_PARSER_VERSION, now],
+           (sender, received_at, sim_slot, fingerprint, provider, parser_version, created_at, ${PARSED_COLS.join(', ')})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ${PARSED_COLS.map(() => '?').join(', ')})`,
+        [
+          m.address, receivedAt, slot, smsFingerprint(m.address, m.body, m.date), provider, PARSER_VERSION, now,
+          ...PARSED_COLS.map((k) => cols[k] as BindValue),
+        ],
       );
       added += changes;
     }
@@ -55,4 +88,34 @@ export async function smsStats(db: Db): Promise<SmsStats> {
     db.all<SmsStats['latest'][number]>('SELECT id, sender, body, received_at, sim_slot FROM sms_messages ORDER BY received_at DESC, id DESC LIMIT 5'),
   ]);
   return { total: total?.n ?? 0, bySim, latest };
+}
+
+/**
+ * Re-read messages saved by an older parser (spec §2.5): only rows still waiting (`pending`)
+ * or never parsed. Rows already turned into entries are left alone. If the transaction ID a
+ * re-read finds belongs to another message, the row becomes `duplicate` (spec §3.9 step 2).
+ */
+export async function reparseOldSms(db: Db): Promise<number> {
+  return db.transaction(async (tx) => {
+    const rows = await tx.all<{ id: number; provider: 'mtn' | 'telecel'; body: string | null; received_at: number }>(
+      `SELECT id, provider, body, received_at FROM sms_messages
+       WHERE parser_version < ? AND review_status = 'pending' AND body IS NOT NULL`,
+      [PARSER_VERSION],
+    );
+    for (const r of rows) {
+      const cols = parsedColumns(r.provider, r.body!, r.received_at);
+      const clash =
+        cols.provider_txn_id != null &&
+        (await tx.first<{ id: number }>(
+          'SELECT id FROM sms_messages WHERE provider = ? AND provider_txn_id = ? AND id != ?',
+          [r.provider, cols.provider_txn_id, r.id],
+        ));
+      const values = { ...cols, ...(clash ? { provider_txn_id: null, review_status: 'duplicate' } : {}) };
+      await tx.run(
+        `UPDATE sms_messages SET parser_version = ?, ${PARSED_COLS.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`,
+        [PARSER_VERSION, ...PARSED_COLS.map((k) => values[k] as BindValue), r.id],
+      );
+    }
+    return rows.length;
+  });
 }

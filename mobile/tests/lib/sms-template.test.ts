@@ -12,7 +12,7 @@ const TELECEL_OUT =
 test('templates hide names, numbers, amounts, IDs and links but keep the wording', () => {
   assert.equal(
     smsTemplate(MTN_IN),
-    'Payment received for GHS # from NAME Current Balance: GHS # . Available Balance: GHS #. Reference: #. Transaction ID: ID. TRANSACTION FEE: #',
+    'Payment received for GHS # from NAME Current Balance: GHS # . Available Balance: GHS #. Reference: REF. Transaction ID: ID. TRANSACTION FEE: #',
   );
   const t = smsTemplate(TELECEL_OUT);
   assert.ok(t.startsWith('ID Confirmed. GHS # sent to PHONE - NAME on MTN MOBILE MONEY on DATE at TIME. Your Telecel Cash balance is GHS #.'), t);
@@ -26,4 +26,13 @@ test('Title Case names are masked too; same format groups together', () => {
   assert.equal(smsTemplate('Payment made for GHS 50.00 to Ama Owusu Boateng. Current Balance: GHS 1,234.50.'), 'Payment made for GHS # to NAME. Current Balance: GHS #.');
   const groups = groupTemplates([MTN_IN, MTN_IN.replace('AKOSUA MENSAH', 'YAW BOATENG').replace('10.00', '25.50'), TELECEL_OUT]);
   assert.deepEqual(groups.map((g) => g.count), [2, 1]);
+});
+
+test('free-text references and notes are hidden whole', () => {
+  assert.equal(
+    smsTemplate('Payment received for GHS 5.00 from YAW BOATENG Current Balance: GHS 9.00 . Reference: lunch money. Transaction ID: 123456789. TRANSACTION FEE: 0.00'),
+    'Payment received for GHS # from NAME Current Balance: GHS # . Reference: REF. Transaction ID: ID. TRANSACTION FEE: #',
+  );
+  assert.ok(!smsTemplate('Your Telecel Cash balance is GHS 3.00. Ref: kofi').includes('kofi'));
+  assert.ok(!smsTemplate('Message from sender: for mum. Your new balance: 5 GHS.').includes('mum'));
 });

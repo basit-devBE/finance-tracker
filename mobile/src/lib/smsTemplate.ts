@@ -25,6 +25,8 @@ const KEEP = new Set([
 export function smsTemplate(body: string): string {
   let t = body.replace(/\s+/g, ' ').trim();
   t = t.replace(/https?:\/\/\S+|www\.\S+/gi, 'URL');
+  // Free-text fields typed by people (notes, nicknames): hide them whole.
+  t = t.replace(/\b(Reference|Ref|Message from sender|Message to receiver|Transfer From):\s*[^.]*?(?=\.\s|\.$|$)/gi, '$1: REF');
   // Amounts: "GHS 1,234.50", "GHS5.00", "GH¢ 20", "GHC20.00".
   t = t.replace(/\b(GHS|GH¢|GHC|GH₵|Cedis?)\s?-?\d[\d,]*(\.\d+)?/gi, (m) => `${m.match(/^[A-Za-z¢₵]+/)?.[0] ?? 'GHS'} #`);
   t = t.replace(/\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g, 'DATE');

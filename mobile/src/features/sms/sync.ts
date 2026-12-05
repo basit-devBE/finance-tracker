@@ -1,7 +1,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 
 import type { Db } from '@/db/db';
-import { saveCapturedSms, type CapturedSms } from '@/db/sms';
+import { reparseOldSms, saveCapturedSms, type CapturedSms } from '@/db/sms';
 import { getSetting, setSetting } from '@/db/settings';
 import { ALL_SENDERS } from '@/lib/smsSenders';
 import { SmsReader } from '../../../modules/sms-reader';
@@ -83,6 +83,9 @@ export function syncSms(db: Db): Promise<number> {
         if (__DEV__) console.log('[sms] sync skipped: SMS permission not granted');
         return 0;
       }
+      // Messages saved by an older parser get re-read first (cheap when there are none).
+      const reread = await reparseOldSms(db);
+      if (__DEV__ && reread) console.log(`[sms] re-read ${reread} saved messages with the new parser`);
       await SmsReader.setAllowList(ALL_SENDERS);
 
       const last = Number(await getSetting(db, 'sms_last_scan_at'));
