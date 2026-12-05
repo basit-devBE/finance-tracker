@@ -14,7 +14,7 @@ import { useDb } from '@/db/DbProvider';
 import { getSetting } from '@/db/settings';
 import { smsStats, type SmsStats } from '@/db/sms';
 import type { Account } from '@/db/types';
-import { disableSms, enableSms, requestSmsPermission, smsAvailable, smsPermissionGranted, syncSms } from '@/features/sms/sync';
+import { devLookBack, disableSms, enableSms, requestSmsPermission, smsAvailable, smsPermissionGranted, syncSms } from '@/features/sms/sync';
 import { fullDateTime } from '@/lib/dates';
 import { normalizeSender, providerForSender } from '@/lib/smsSenders';
 import { colors, palette, radius, space } from '@/theme/tokens';
@@ -213,6 +213,26 @@ export default function SmsSettingsScreen() {
               />
             </Card>
             <Button label="Check for new messages" variant="soft" loading={busy} onPress={() => void checkNow()} />
+            {__DEV__ ? (
+              <Button
+                label="Test: read the last 7 days"
+                variant="ghost"
+                disabled={busy}
+                onPress={async () => {
+                  setBusy(true);
+                  try {
+                    const r = await devLookBack(db, 7);
+                    const sims = Object.entries(r.perSim)
+                      .map(([k, n]) => `${k}: ${n}`)
+                      .join('\n');
+                    setNotice(`Read ${r.read} payment messages (${r.added} new).${sims ? `\n${sims}` : ''}`);
+                  } finally {
+                    setBusy(false);
+                    await load();
+                  }
+                }}
+              />
+            ) : null}
             <AppText variant="caption" style={styles.center}>
               Turning these messages into expenses and income comes in the next update. For now they’re saved safely.
             </AppText>
