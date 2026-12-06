@@ -7,8 +7,8 @@ import { listCategories } from '../../src/db/categories.ts';
 import type { Db } from '../../src/db/db.ts';
 import { setSetting } from '../../src/db/settings.ts';
 import { saveCapturedSms } from '../../src/db/sms.ts';
-import { addFromSms, ignoreSms, loadInbox, sameAsExisting } from '../../src/db/smsInbox.ts';
-import { createTransaction, getTransaction } from '../../src/db/transactions.ts';
+import { addFromSms, autoAddFromInbox, ignoreSms, loadInbox, sameAsExisting } from '../../src/db/smsInbox.ts';
+import { createTransaction, getTransaction, updateTransaction } from '../../src/db/transactions.ts';
 import { at, c, freshDb } from '../helpers/nodeDb.ts';
 
 let db: Db;
@@ -29,8 +29,8 @@ beforeEach(async () => {
   await setSetting(db, 'owner_name', 'Kwame Asante');
 });
 
-const mtnPaid = (amount: number, balance: number, id: string, to = 'AKOSUA MENSAH') =>
-  `Payment made for GHS ${amount.toFixed(2)} to ${to} Current Balance: GHS ${balance.toFixed(2)} . Available Balance: GHS ${balance.toFixed(2)}. Reference: lunch. Transaction ID: ${id}. Fee charged: GHS 0.50 Tax charged: 0.`;
+const mtnPaid = (amount: number, balance: number, id: string, to = 'AKOSUA MENSAH', ref = 'lunch') =>
+  `Payment made for GHS ${amount.toFixed(2)} to ${to} Current Balance: GHS ${balance.toFixed(2)} . Available Balance: GHS ${balance.toFixed(2)}. Reference: ${ref}. Transaction ID: ${id}. Fee charged: GHS 0.50 Tax charged: 0.`;
 // Saved as soon as it arrived (like the live receiver).
 const save = (address: string, body: string, date: number, simSlot: number | null = null) =>
   saveCapturedSms(db, [{ address, body, date, simSlot }], date + 1000);
@@ -60,17 +60,18 @@ describe('which account (spec §3.9 step 2)', () => {
 
 describe('Review actions', () => {
   test('Add it: an SMS entry with its fees, the payee remembered for next time', async () => {
-    await save('MobileMoney', mtnPaid(20, 79.5, '30000000010'), at(2026, 12, 2, 10), 0);
+    await save('MobileMoney', mtnPaid(20, 79.5, '30000000010', 'AKOSUA MENSAH', 'For Ama'), at(2026, 12, 2, 10), 0);
     const [item] = (await loadInbox(db)).items;
-    assert.deepEqual([item.suggestion.kind, item.suggestion.categoryId, item.fee], ['expense', sending, c(0.5)]);
+    assert.deepEqual([item.suggestion.kind, item.suggestion.categoryId, item.suggestion.why, item.fee], ['expense', sending, { by: 'kind' }, c(0.5)]);
     const id = await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: item.fee, elevy: item.elevy });
     const t = await getTransaction(db, id);
-    assert.deepEqual([t?.source, t?.payee, t?.amount, t?.fee, t?.note], ['sms', 'Akosua Mensah', c(20), c(0.5), 'lunch']);
+    assert.deepEqual([t?.source, t?.payee, t?.amount, t?.fee, t?.note], ['sms', 'Akosua Mensah', c(20), c(0.5), 'For Ama']);
     assert.equal(await accountBalance(db, mtn), c(79.5)); // matches the message
     assert.equal((await loadInbox(db)).items.length, 0);
     // Next payment to the same person suggests Food.
-    await save('MobileMoney', mtnPaid(10, 69, '30000000011'), at(2026, 12, 3, 10), 0);
-    assert.equal((await loadInbox(db)).items[0].suggestion.categoryId, food);
+    await save('MobileMoney', mtnPaid(10, 69, '30000000011', 'AKOSUA MENSAH', '1'), at(2026, 12, 3, 10), 0);
+    const next = (await loadInbox(db)).items[0];
+    assert.deepEqual([next.suggestion.categoryId, next.suggestion.why], [food, { by: 'payee', payee: 'Akosua Mensah' }]);
     await assert.rejects(addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: 0, elevy: 0 }));
   });
 
@@ -82,7 +83,7 @@ describe('Review actions', () => {
     );
     const [item] = (await loadInbox(db)).items;
     assert.equal(item.selfTransfer, true);
-    assert.deepEqual(item.suggestion, { kind: 'transfer', categoryId: null, fromAccountId: telecel, toAccountId: mtn });
+    assert.deepEqual(item.suggestion, { kind: 'transfer', categoryId: null, fromAccountId: telecel, toAccountId: mtn, why: null });
     await addFromSms(db, item.sms.id, { accountId: telecel, kind: 'transfer', categoryId: null, otherAccountId: mtn, fee: item.fee, elevy: item.elevy });
     assert.deepEqual([await accountBalance(db, telecel), await accountBalance(db, mtn)], [c(249.5), c(150)]);
 
@@ -291,5 +292,67 @@ describe('QA second pass', () => {
     const second = loadInbox(db);
     assert.notEqual(first, second);
     assert.equal((await second).items.length, 2);
+  });
+});
+
+describe('category from the reference (spec §3.9)', () => {
+  let transport: number;
+  beforeEach(async () => {
+    transport = (await listCategories(db)).find((x) => x.name === 'Transport')!.id;
+  });
+
+  test('the reference wins over what was used for that person before', async () => {
+    // Akosua is usually Sending (picked by hand before).
+    await createTransaction(db, { kind: 'expense', amount: c(5), accountId: mtn, categoryId: sending, occurredAt: at(2026, 12, 2, 8), payee: 'Akosua Mensah' });
+    await save('MobileMoney', mtnPaid(20, 74.5, '30000000101', 'AKOSUA MENSAH', 'trotro fare'), at(2026, 12, 2, 10), 0);
+    const [item] = (await loadInbox(db)).items;
+    assert.deepEqual([item.suggestion.categoryId, item.suggestion.why], [transport, { by: 'reference', word: 'trotro' }]);
+  });
+
+  test('a category kept from the reference isn’t remembered for the person; one changed by hand is', async () => {
+    await createTransaction(db, { kind: 'expense', amount: c(5), accountId: mtn, categoryId: sending, occurredAt: at(2026, 12, 2, 8), payee: 'Akosua Mensah' });
+    await save('MobileMoney', mtnPaid(20, 74.5, '30000000102', 'AKOSUA MENSAH', 'food'), at(2026, 12, 2, 10), 0);
+    let [item] = (await loadInbox(db)).items;
+    assert.equal(item.suggestion.categoryId, food);
+    await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: food, fee: item.fee, elevy: item.elevy, learnPayee: false });
+
+    // Next one with no useful reference: still her usual Sending.
+    await save('MobileMoney', mtnPaid(10, 64, '30000000103', 'AKOSUA MENSAH', '1'), at(2026, 12, 3, 10), 0);
+    [item] = (await loadInbox(db)).items;
+    assert.deepEqual([item.suggestion.categoryId, item.suggestion.why?.by], [sending, 'payee']);
+    // Changed by hand to Transport: that is remembered.
+    await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: transport, fee: item.fee, elevy: item.elevy });
+    await save('MobileMoney', mtnPaid(10, 53.5, '30000000104', 'AKOSUA MENSAH', '-'), at(2026, 12, 4, 10), 0);
+    assert.equal((await loadInbox(db)).items[0].suggestion.categoryId, transport);
+  });
+
+  test('editing an entry’s amount doesn’t teach its category; changing the category does', async () => {
+    const t = await createTransaction(db, { kind: 'expense', amount: c(5), accountId: mtn, categoryId: food, occurredAt: at(2026, 12, 2, 8), payee: 'Akosua Mensah', learnPayee: false });
+    await updateTransaction(db, t.id, { amount: c(6), categoryId: food });
+    await save('MobileMoney', mtnPaid(10, 83.5, '30000000105', 'AKOSUA MENSAH', '1'), at(2026, 12, 3, 10), 0);
+    assert.equal((await loadInbox(db)).items[0].suggestion.why?.by, 'kind');
+    await updateTransaction(db, t.id, { categoryId: transport });
+    assert.equal((await loadInbox(db)).items[0].suggestion.categoryId, transport);
+  });
+
+  test('filler references aren’t kept as the note', async () => {
+    await save('MobileMoney', mtnPaid(20, 79.5, '30000000106', 'AKOSUA MENSAH', '1'), at(2026, 12, 2, 10), 0);
+    const [item] = (await loadInbox(db)).items;
+    const id = await addFromSms(db, item.sms.id, { accountId: mtn, kind: 'expense', categoryId: sending, fee: item.fee, elevy: item.elevy });
+    assert.equal((await getTransaction(db, id))?.note, null);
+  });
+
+  test('auto-add files a live “food” payment under Food without teaching the person', async () => {
+    await createTransaction(db, { kind: 'expense', amount: c(5), accountId: mtn, categoryId: sending, occurredAt: at(2026, 12, 2, 8), payee: 'Akosua Mensah' });
+    await setSetting(db, 'sms_auto_add', '1');
+    await setSetting(db, 'sms_auto_add_at', String(at(2026, 12, 2, 9)));
+    await save('MobileMoney', mtnPaid(20, 74.5, '30000000107', 'AKOSUA MENSAH', 'waakye'), at(2026, 12, 2, 10), 0);
+    assert.equal(await autoAddFromInbox(db), 1);
+    const row = await db.first<{ category_id: number }>("SELECT category_id FROM transactions WHERE source = 'sms'");
+    assert.equal(row?.category_id, food);
+    await save('MobileMoney', mtnPaid(10, 64, '30000000108', 'AKOSUA MENSAH', '1'), at(2026, 12, 3, 10), 0);
+    // Not auto-added again (auto-add only runs after a sync): waiting in Review, still her usual Sending.
+    const [next] = (await loadInbox(db)).items;
+    assert.deepEqual([next.suggestion.categoryId, next.suggestion.why?.by], [sending, 'payee']);
   });
 });
