@@ -329,6 +329,7 @@ describe('category from the reference (spec §3.9)', () => {
   test('editing an entry’s amount doesn’t teach its category; changing the category does', async () => {
     const t = await createTransaction(db, { kind: 'expense', amount: c(5), accountId: mtn, categoryId: food, occurredAt: at(2026, 12, 2, 8), payee: 'Akosua Mensah', learnPayee: false });
     await updateTransaction(db, t.id, { amount: c(6), categoryId: food });
+    await updateTransaction(db, t.id, { occurredAt: at(2026, 12, 2, 9), accountId: telecel });
     await save('MobileMoney', mtnPaid(10, 83.5, '30000000105', 'AKOSUA MENSAH', '1'), at(2026, 12, 3, 10), 0);
     assert.equal((await loadInbox(db)).items[0].suggestion.why?.by, 'kind');
     await updateTransaction(db, t.id, { categoryId: transport });

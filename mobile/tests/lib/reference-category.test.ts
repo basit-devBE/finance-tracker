@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { categoryFromReference, isMeaningfulReference, type RefCategory } from '../../src/lib/referenceCategory.ts';
+import { categoryFromReference, noteFromReference, type RefCategory } from '../../src/lib/referenceCategory.ts';
 
 // The starter categories (seed.ts), plus one the user made.
 const cats: RefCategory[] = [
@@ -61,7 +61,7 @@ describe('category from a MoMo reference', () => {
   });
 
   test('filler and names lists are ignored', () => {
-    for (const r of ['1', '-', '00', 'momo', 'Payment', 'sent', 'gh 50', 'na', null, '', 'AKOSUA MENSAH,0241234567,Food'])
+    for (const r of ['1', '-', '00', 'momo', 'Payment', 'sent', 'gh 50', 'na', null, '', 'Bank charges, Accra, branch 12'])
       assert.equal(out(r), null, String(r));
     assert.equal(out('x'.repeat(40) + ' food ' + 'y'.repeat(20)), null); // too long to be typed
   });
@@ -79,9 +79,35 @@ describe('category from a MoMo reference', () => {
     assert.equal(categoryFromReference('eating', 'expense', renamed)?.categoryId, 1);
   });
 
-  test('which references are worth keeping as a note', () => {
-    assert.equal(isMeaningfulReference('lunch'), true);
-    assert.equal(isMeaningfulReference('For Ama'), true);
-    for (const r of ['1', '-', 'momo', 'payment', null, 'NAME,024,x']) assert.equal(isMeaningfulReference(r), false, String(r));
+  test('everyday food that sounds like a bill or a shop isn’t misfiled', () => {
+    assert.equal(out('light soup'), 1);
+    assert.equal(out('pure water'), null);
+    assert.equal(out('sachet water'), null);
+    assert.equal(out('lab fees'), null);
+    assert.equal(out('bag'), null);
+    assert.equal(out('light bill'), 4);
+    assert.equal(out('ECG light'), 4);
+  });
+
+  test('the typed part of cross-network and bank references counts', () => {
+    assert.equal(out('KWAME ASANTE ,0201234567,food from VODAFONE'), 1);
+    assert.equal(out('AKOSUA MENSAH,0241234567,trotro'), 2);
+    assert.equal(out('AKOSUA MENSAH ,1234xxxx5678,GIPS Transfer from GCB Bank'), null);
+    assert.equal(out('KWAME ASANTE ,0201234567,123 from VODAFONE'), null);
+    assert.equal(inc('KWAME ASANTE ,0201234567,Salary from Fidelity Bank'), 10);
+  });
+
+  test('a user’s own category that names the reference better wins', () => {
+    const withMine = [...cats, { id: 20, name: 'Data bundle', kind: 'expense' as const, system_key: null }];
+    assert.equal(categoryFromReference('data bundle', 'expense', withMine)?.categoryId, 20);
+    assert.equal(categoryFromReference('for data', 'expense', withMine), null); // a tie: no guess
+  });
+
+  test('what’s kept as the note', () => {
+    assert.equal(noteFromReference('lunch'), 'lunch');
+    assert.equal(noteFromReference('For Ama'), 'For Ama');
+    assert.equal(noteFromReference('0123456789'), '0123456789'); // a meter or student ID
+    assert.equal(noteFromReference('KWAME ASANTE ,0201234567,food from VODAFONE'), 'food');
+    for (const r of ['1', '-', 'momo', 'payment', null, '123', 'NAME ,0201234567,123 from VODAFONE']) assert.equal(noteFromReference(r), null, String(r));
   });
 });

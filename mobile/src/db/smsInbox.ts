@@ -1,6 +1,6 @@
 import { formatCedis } from '../lib/money.ts';
 import { normalizeGhanaPhone } from '../lib/phone.ts';
-import { categoryFromReference, isMeaningfulReference } from '../lib/referenceCategory.ts';
+import { categoryFromReference, noteFromReference } from '../lib/referenceCategory.ts';
 import { parseSms, type SmsHint, type SmsParsed } from '../lib/smsParser.ts';
 import { accountBalance } from './balances.ts';
 import type { Db } from './db.ts';
@@ -519,7 +519,7 @@ async function addFromSmsOnly(db: Db, smsId: number, choice: AddChoice): Promise
       categoryId: transfer ? null : choice.categoryId,
       occurredAt: sms.occurred_at ?? sms.received_at,
       payee: sms.counterparty,
-      note: isMeaningfulReference(sms.reference) ? sms.reference : null,
+      note: noteFromReference(sms.reference),
       learnPayee: choice.learnPayee ?? true,
       source: 'sms',
       // Fees sit on the account the money left from; a transfer in carries none of this side's.
