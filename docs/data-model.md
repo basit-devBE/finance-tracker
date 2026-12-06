@@ -161,6 +161,8 @@ Only messages from **allow-listed senders** are ever read or stored. Confirmed o
 
 `UNIQUE (payee_key, kind)`: Akosua can be "Sending" when you pay her and "Gift" when she pays you.
 
+A rule is learnt when an entry is created, or when an edit changes its category, kind or payee (editing only the amount or time teaches nothing). It is **not** learnt when an SMS entry keeps the category its reference suggested (§3.9 step 5): one person can be paid for different things, so "food" this time says nothing about her usual. "Kept" means the category is the suggested one when the entry is added, even if the user switched away and back. Correcting only the payee's name on an entry does teach its category to the corrected name (accepted: rare, and it's the name the user chose).
+
 ### 2.6b `counterparty_accounts`: learnt self-transfers
 | Column | Type | Notes |
 |---|---|---|
@@ -316,7 +318,16 @@ The mascot-moods mockup text will be updated to match this.
    - If found, Review shows "Looks like you already added this".
    - **Same one** links the message (`matched`), copies the message's exact time onto the entry, and adds the message's fee rows if the entry had none.
    - **Add anyway** creates a new one.
-5. Otherwise the message is **`pending`** in Review, with a suggested category: `payee_rules` (payee, kind) → `out` = Sending, `in` = Received.
+5. Otherwise the message is **`pending`** in Review, with a suggested category, in this order:
+   1. **The reference** (`src/lib/referenceCategory.ts`), when it points to exactly one category of the right kind:
+      - only the part someone typed: cross-network and bank references ("NAME ,0201234567,food from VODAFONE", "NAME,PHONE,food") are read for "food", without the name, number or network tail;
+      - one of the user's category names, as a whole word, any case, singular or plural ("food", "For food", "Church offering"). If several names match, the one matching the most words wins ("data bundle" → a "Data bundle" category over "Airtime & data"); a tie is no guess. A name match always beats an everyday word;
+      - spending only: everyday words for the starter categories, looked up by the category's current name (chop/waakye/lunch → Food; trotro/bolt/fare/fuel → Transport; data/bundle → Airtime & data; rent/ECG/bill → Bills; pharmacy/hospital → Health; clothes/shoes → Shopping; party/movie → Fun). Not "light", "water", "lab" or "bag" alone: "light soup" is Food, "pure water" and "lab fees" get no guess;
+      - never: "Fees & charges" by name ("school fees" isn't a MoMo charge), filler ("1", "-", "momo", "payment"), "NAME,PHONE,…" references, anything over 60 characters, or a reference naming two categories ("food and transport").
+   2. **The person**: `payee_rules` (payee, kind).
+   3. **The kind of payment**: airtime/bundle → Airtime & data, loan repayment → Bills, merchant → Shopping, other `out` → Sending; interest/loan → Other income, other `in` → Received.
+
+   Review shows why under the category while it's still the suggested one: *From the reference "food"* or *Like last time with Akosua Mensah*. The entry's note is the typed part of the reference when it has meaningful words or is a long number (a meter or student ID, 6+ digits); filler like "1" isn't kept.
 6. **Unstated fees.** Some formats take a charge without mentioning it (Telecel withdrawals, found by the Phase 8a balance check). The parser marks them `feeStated: false` (not stored: Review re-parses the kept text). When such a message is added and the account's balance just before is known, fee = balance before − amount − balance after; it's kept only if it's fee-sized (> 0 and ≤ 3% of the amount or ≤ GH₵2) and stored as a normal fee row.
 7. **Add it** creates the transaction plus fee rows (`added`). **Ignore** → `ignored`. **"This was a transfer to/from…"** is available in Review and in Details for SMS-created expenses and income. It converts the entry and remembers the counterparty (§2.6b).
 8. **Auto-add** (if on) applies only to messages that arrived **live** (saved within 15 minutes of arriving, so never ones found by a catch-up scan) **after the switch was turned on** (`sms_auto_add_at`), fully parsed, with a known wallet and category, and not matching anything in step 3 or 4. It runs after a sync, never just from opening a screen. A message with an unstated fee is auto-added only when its fee can be worked out (step 6). Messages found by the scan always go to Review.
