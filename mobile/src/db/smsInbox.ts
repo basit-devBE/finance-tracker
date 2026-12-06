@@ -1,5 +1,6 @@
 import { formatCedis } from '../lib/money.ts';
 import { normalizeGhanaPhone } from '../lib/phone.ts';
+import { categoryFromReference, isMeaningfulReference } from '../lib/referenceCategory.ts';
 import { parseSms, type SmsHint, type SmsParsed } from '../lib/smsParser.ts';
 import { accountBalance } from './balances.ts';
 import type { Db } from './db.ts';
@@ -39,7 +40,17 @@ export type SmsRow = {
   created_at: number;
 };
 
-export type Suggestion = { kind: TxKind; categoryId: number | null; toAccountId: number | null; fromAccountId: number | null };
+/** Why Review suggests a category: the reference, what was used for this person before, or the kind of payment. */
+export type SuggestionWhy = { by: 'reference'; word: string } | { by: 'payee'; payee: string } | { by: 'kind' };
+
+export type Suggestion = {
+  kind: TxKind;
+  categoryId: number | null;
+  toAccountId: number | null;
+  fromAccountId: number | null;
+  /** Null for transfers. */
+  why: SuggestionWhy | null;
+};
 
 export type InboxItem = {
   sms: SmsRow;
@@ -229,25 +240,39 @@ async function possibleMatch(db: Db, sms: SmsRow, accountId: number): Promise<(T
   );
 }
 
-/** Category to suggest: what the user chose for this payee before, else by kind of payment. */
-async function suggestCategory(db: Db, sms: SmsRow, hint: SmsHint, kind: 'expense' | 'income', categories: Category[]): Promise<number | null> {
+/**
+ * Category to suggest (spec §3.9): what the reference says it was for ("food", "trotro"), else
+ * what the user chose for this person before, else by kind of payment. The reference comes
+ * first because one person can be paid for different things.
+ */
+async function suggestCategory(
+  db: Db,
+  sms: SmsRow,
+  hint: SmsHint,
+  kind: 'expense' | 'income',
+  categories: Category[],
+): Promise<{ categoryId: number | null; why: SuggestionWhy }> {
+  const fromRef = categoryFromReference(sms.reference, kind, categories);
+  if (fromRef) return { categoryId: fromRef.categoryId, why: { by: 'reference', word: fromRef.word } };
   if (sms.counterparty) {
     const rule = await db.first<{ category_id: number }>(
       'SELECT category_id FROM payee_rules WHERE payee_key = ? AND kind = ?',
       [sms.counterparty.trim().toLowerCase(), kind],
     );
-    if (rule && categories.some((c) => c.id === rule.category_id)) return rule.category_id;
+    if (rule && categories.some((c) => c.id === rule.category_id))
+      return { categoryId: rule.category_id, why: { by: 'payee', payee: sms.counterparty.trim() } };
   }
   const byKey = (key: string) => categories.find((c) => c.system_key === key && c.kind === kind)?.id ?? null;
   const byName = (name: string) => categories.find((c) => c.name === name && c.kind === kind)?.id ?? null;
+  let categoryId: number | null;
   if (kind === 'expense') {
-    if (hint === 'airtime' || hint === 'bundle') return byName('Airtime & data') ?? byKey('sending');
-    if (hint === 'loan_repay') return byName('Bills') ?? byKey('sending');
-    if (hint === 'merchant') return byName('Shopping') ?? byKey('sending');
-    return byKey('sending');
-  }
-  if (hint === 'interest' || hint === 'loan') return byName('Other income') ?? byKey('received');
-  return byKey('received');
+    if (hint === 'airtime' || hint === 'bundle') categoryId = byName('Airtime & data') ?? byKey('sending');
+    else if (hint === 'loan_repay') categoryId = byName('Bills') ?? byKey('sending');
+    else if (hint === 'merchant') categoryId = byName('Shopping') ?? byKey('sending');
+    else categoryId = byKey('sending');
+  } else if (hint === 'interest' || hint === 'loan') categoryId = byName('Other income') ?? byKey('received');
+  else categoryId = byKey('received');
+  return { categoryId, why: { by: 'kind' } };
 }
 
 // ---------- evaluating one message ----------
@@ -298,11 +323,12 @@ async function evaluate(
   if (other != null) {
     suggestion =
       sms.direction === 'out'
-        ? { kind: 'transfer', categoryId: null, fromAccountId: accountId, toAccountId: other }
-        : { kind: 'transfer', categoryId: null, fromAccountId: other, toAccountId: accountId };
+        ? { kind: 'transfer', categoryId: null, fromAccountId: accountId, toAccountId: other, why: null }
+        : { kind: 'transfer', categoryId: null, fromAccountId: other, toAccountId: accountId, why: null };
   } else {
     const kind = sms.direction === 'out' ? 'expense' : 'income';
-    suggestion = { kind, categoryId: await suggestCategory(db, sms, parsed.hint, kind, ctx.categories), fromAccountId: accountId, toAccountId: null };
+    const { categoryId, why } = await suggestCategory(db, sms, parsed.hint, kind, ctx.categories);
+    suggestion = { kind, categoryId, fromAccountId: accountId, toAccountId: null, why };
   }
   return {
     kind: 'item',
@@ -464,6 +490,11 @@ export type AddChoice = {
   otherAccountId?: number | null;
   fee: number;
   elevy: number;
+  /**
+   * Remember this category for the person (default true). False when the category came from
+   * the reference and wasn't changed: "food" this time says nothing about the person.
+   */
+  learnPayee?: boolean;
 };
 
 /** "Add it": create the entry from the message (spec §3.9 step 7). Remembers self-transfers (§2.6b). */
@@ -488,7 +519,8 @@ async function addFromSmsOnly(db: Db, smsId: number, choice: AddChoice): Promise
       categoryId: transfer ? null : choice.categoryId,
       occurredAt: sms.occurred_at ?? sms.received_at,
       payee: sms.counterparty,
-      note: sms.reference && sms.reference.length <= 60 && !/,/.test(sms.reference) ? sms.reference : null,
+      note: isMeaningfulReference(sms.reference) ? sms.reference : null,
+      learnPayee: choice.learnPayee ?? true,
       source: 'sms',
       // Fees sit on the account the money left from; a transfer in carries none of this side's.
       fee: transfer && !out ? 0 : choice.fee,
@@ -639,7 +671,14 @@ export async function autoAddFromInbox(db: Db): Promise<number> {
     if (i.suggestion.kind === 'transfer' || i.suggestion.categoryId == null) continue;
     if (!i.parsed.feeStated && i.fee === (i.sms.fee ?? 0)) continue; // hidden fee couldn't be worked out
     try {
-      await addFromSms(db, i.sms.id, { accountId: i.accountId, kind: i.suggestion.kind, categoryId: i.suggestion.categoryId, fee: i.fee, elevy: i.elevy });
+      await addFromSms(db, i.sms.id, {
+        accountId: i.accountId,
+        kind: i.suggestion.kind,
+        categoryId: i.suggestion.categoryId,
+        fee: i.fee,
+        elevy: i.elevy,
+        learnPayee: i.suggestion.why?.by !== 'reference',
+      });
       added++;
     } catch {
       // Handled meanwhile (e.g. added in Review): skip.

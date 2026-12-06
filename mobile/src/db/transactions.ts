@@ -21,6 +21,8 @@ export type TransactionInput = {
   /** Pesewas, ≥ 0. Stored as separate expense rows in Fees & charges. */
   fee?: number;
   elevy?: number;
+  /** Remember this category for the payee (default true; spec §2.6). */
+  learnPayee?: boolean;
 };
 
 type Options = {
@@ -145,12 +147,12 @@ export async function createTransaction(
     const parent = (await tx.first<Transaction>('SELECT * FROM transactions WHERE id = ?', [lastInsertRowId]))!;
     if (input.fee) await setFeeRow(tx, parent, FEE_NOTE, input.fee, now);
     if (input.elevy) await setFeeRow(tx, parent, ELEVY_NOTE, input.elevy, now);
-    await learnPayee(tx, parent, now);
+    if (input.learnPayee !== false) await learnPayee(tx, parent, now);
     return parent;
   });
 }
 
-export type TransactionPatch = Partial<Omit<TransactionInput, 'source'>>;
+export type TransactionPatch = Partial<Omit<TransactionInput, 'source' | 'learnPayee'>>;
 
 /**
  * Edit in place (spec §3.11: never delete-and-reinsert, so SMS links and fee rows survive).
@@ -206,7 +208,10 @@ export async function updateTransaction(
     const updated = (await tx.first<Transaction>('SELECT * FROM transactions WHERE id = ?', [id]))!;
     if (patch.fee !== undefined) await setFeeRow(tx, updated, FEE_NOTE, patch.fee, now);
     if (patch.elevy !== undefined) await setFeeRow(tx, updated, ELEVY_NOTE, patch.elevy, now);
-    await learnPayee(tx, updated, now);
+    // Only a changed category, kind or payee teaches anything; editing the amount or time doesn't
+    // turn a one-off category (e.g. picked from an SMS reference) into the person's usual.
+    if (updated.category_id !== cur.category_id || updated.kind !== cur.kind || updated.payee !== cur.payee)
+      await learnPayee(tx, updated, now);
     return updated;
   });
 }

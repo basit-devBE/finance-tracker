@@ -37,6 +37,19 @@ const initialPick = (i: InboxItem): Pick => ({
       : null,
 });
 
+/** The user kept the category the reference suggested. */
+const fromReference = (i: InboxItem, p: Pick) =>
+  i.suggestion.why?.by === 'reference' && p.kind === i.suggestion.kind && p.categoryId === i.suggestion.categoryId;
+
+/** Why the suggested category was picked, while it's still the one picked. */
+function whyText(i: InboxItem, p: Pick): string | null {
+  const why = i.suggestion.why;
+  if (!why || p.kind !== i.suggestion.kind || p.categoryId !== i.suggestion.categoryId) return null;
+  if (why.by === 'reference') return `From the reference “${why.word}”`;
+  if (why.by === 'payee') return `Like last time with ${why.payee}`;
+  return null;
+}
+
 const ready = (p: Pick) => p.accountId != null && (p.kind === 'transfer' ? p.otherAccountId != null : p.categoryId != null);
 
 /** Payments found in SMS, waiting for the user (mockup review; spec §3.9). */
@@ -121,6 +134,8 @@ export default function ReviewScreen() {
       otherAccountId: p.otherAccountId,
       fee: i.fee,
       elevy: i.elevy,
+      // A category taken from the reference ("food") isn't the person's usual one: don't remember it.
+      learnPayee: !fromReference(i, p),
     });
   };
 
@@ -350,6 +365,7 @@ function ReviewCard({
             onPress={onChange}
           />
         </View>
+        {whyText(i, pick) ? <AppText variant="caption">{whyText(i, pick)}</AppText> : null}
 
         <Pressable
           accessibilityRole="button"
