@@ -480,24 +480,32 @@ const styles = StyleSheet.create({
 async function loadSamples(db: Parameters<typeof saveCapturedSms>[0]) {
   const now = Date.now();
   const d = new Date(now - 60 * 60 * 1000);
+  // Fresh IDs each time, so the samples can be loaded again after they've been handled.
+  const id = String(now).slice(-8);
   const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} at ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:00`;
   await saveCapturedSms(db, [
     {
       address: 'T-CASH',
-      body: `0000015555149036 Confirmed. GHS5.00 sent to 0241234567 - AKOSUA MENSAH on MTN MOBILE MONEY on ${stamp}. Your Telecel Cash balance is GHS267.82. You were charged GHS0.00. Your E-levy charge is GHS0.00. Reference: lunch.`,
+      body: `00000155${id} Confirmed. GHS5.00 sent to 0241234567 - AKOSUA MENSAH on MTN MOBILE MONEY on ${stamp}. Your Telecel Cash balance is GHS267.82. You were charged GHS0.00. Your E-levy charge is GHS0.00. Reference: lunch.`,
       date: now - 60 * 60 * 1000,
       simSlot: 1,
     },
     {
       address: 'MobileMoney',
-      body: 'Payment received for GHS 10.00 from KWAME ASANTE Current Balance: GHS 812.40 . Available Balance: GHS 812.40. Reference: 1. Transaction ID: 95311183223. TRANSACTION FEE: 0.00',
+      body: `Payment received for GHS 10.00 from KWAME ASANTE Current Balance: GHS 812.40 . Available Balance: GHS 812.40. Reference: 1. Transaction ID: 1${id}. TRANSACTION FEE: 0.00`,
       date: now - 30 * 60 * 1000,
       simSlot: 0,
     },
     {
       address: 'MobileMoney',
-      body: 'Payment made for GHS 86.00 to KFC OSU Current Balance: GHS 726.40 . Available Balance: GHS 726.40. Reference: . Transaction ID: 95311183224. Fee charged: GHS 0.00 Tax charged: 0.',
+      body: `Payment made for GHS 86.00 to KFC OSU Current Balance: GHS 726.40 . Available Balance: GHS 726.40. Reference: . Transaction ID: 2${id}. Fee charged: GHS 0.00 Tax charged: 0.`,
       date: now - 10 * 60 * 1000,
+      simSlot: 0,
+    },
+    {
+      address: 'MobileMoney',
+      body: `Payment made for GHS 12.00 to AKOSUA MENSAH Current Balance: GHS 713.90 . Available Balance: GHS 713.90. Reference: trotro fare. Transaction ID: 3${id}. Fee charged: GHS 0.50 Tax charged: 0.`,
+      date: now - 5 * 60 * 1000,
       simSlot: 0,
     },
   ]);
