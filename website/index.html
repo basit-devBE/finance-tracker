@@ -6,6 +6,7 @@
 <title>Pebble · Know where your cedis go</title>
 <meta name="description" content="Pebble reads your MTN MoMo and Telecel Cash texts and files every cedi for you. Budgets, an honest little friend, and nothing ever leaves your phone. Free and open source for Android.">
 <meta name="theme-color" content="#fafaf8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141413">
 <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://pebble.mobasit.online/">
 <meta property="og:type" content="website">
@@ -13,6 +14,10 @@
 <meta property="og:title" content="Pebble · Know where your cedis go">
 <meta property="og:description" content="Your MoMo and Telecel Cash texts become a clear budget. No sign-up, no cloud, no typing.">
 <meta property="og:image" content="https://pebble.mobasit.online/img/og.png">
+<meta property="og:image:width" content="1232">
+<meta property="og:image:height" content="711">
+<meta property="og:image:alt" content="Pebble's activity list, home screen with Pebble, and its privacy promises">
+<meta property="og:site_name" content="Pebble">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="/fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -23,25 +28,25 @@
 </head>
 <body class="pb">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-<symbol id="i-download" viewBox="0 0 24 24"><svg class="lucide lucide-download" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <polyline points="7 10 12 15 17 10" /> <line x1="12" x2="12" y1="15" y2="3" /></symbol>
-<symbol id="i-arrow-up-right" viewBox="0 0 24 24"><svg class="lucide lucide-arrow-up-right" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M7 7h10v10" /> <path d="M7 17 17 7" /></symbol>
-<symbol id="i-arrow-right" viewBox="0 0 24 24"><svg class="lucide lucide-arrow-right" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 12h14" /> <path d="m12 5 7 7-7 7" /></symbol>
-<symbol id="i-moon" viewBox="0 0 24 24"><svg class="lucide lucide-moon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol>
-<symbol id="i-sun" viewBox="0 0 24 24"><svg class="lucide lucide-sun" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="4" /> <path d="M12 2v2" /> <path d="M12 20v2" /> <path d="m4.93 4.93 1.41 1.41" /> <path d="m17.66 17.66 1.41 1.41" /> <path d="M2 12h2" /> <path d="M20 12h2" /> <path d="m6.34 17.66-1.41 1.41" /> <path d="m19.07 4.93-1.41 1.41" /></symbol>
-<symbol id="i-shield-check" viewBox="0 0 24 24"><svg class="lucide lucide-shield-check" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></symbol>
-<symbol id="i-smartphone" viewBox="0 0 24 24"><svg class="lucide lucide-smartphone" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /> <path d="M12 18h.01" /></symbol>
-<symbol id="i-lock" viewBox="0 0 24 24"><svg class="lucide lucide-lock" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /> <path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
-<symbol id="i-zap" viewBox="0 0 24 24"><svg class="lucide lucide-zap" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" /></symbol>
-<symbol id="i-plus" viewBox="0 0 24 24"><svg class="lucide lucide-plus" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 12h14" /> <path d="M12 5v14" /></symbol>
-<symbol id="i-check" viewBox="0 0 24 24"><svg class="lucide lucide-check" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M20 6 9 17l-5-5" /></symbol>
-<symbol id="i-circle-check" viewBox="0 0 24 24"><svg class="lucide lucide-circle-check" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <circle cx="12" cy="12" r="10" /> <path d="m9 12 2 2 4-4" /></symbol>
-<symbol id="i-landmark" viewBox="0 0 24 24"><svg class="lucide lucide-landmark" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <line x1="3" x2="21" y1="22" y2="22" /> <line x1="6" x2="6" y1="18" y2="11" /> <line x1="10" x2="10" y1="18" y2="11" /> <line x1="14" x2="14" y1="18" y2="11" /> <line x1="18" x2="18" y1="18" y2="11" /> <polygon points="12 2 20 7 4 7" /></symbol>
-<symbol id="i-cloud-off" viewBox="0 0 24 24"><svg class="lucide lucide-cloud-off" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="m2 2 20 20" /> <path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193" /> <path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07" /></symbol>
-<symbol id="i-keyboard" viewBox="0 0 24 24"><svg class="lucide lucide-keyboard" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M10 8h.01" /> <path d="M12 12h.01" /> <path d="M14 8h.01" /> <path d="M16 12h.01" /> <path d="M18 8h.01" /> <path d="M6 8h.01" /> <path d="M7 16h10" /> <path d="M8 12h.01" /> <rect width="20" height="16" x="2" y="4" rx="2" /></symbol>
-<symbol id="i-github" viewBox="0 0 24 24"><svg class="lucide lucide-github" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" /> <path d="M9 18c-4.51 2-5-2-7-2" /></symbol>
-<symbol id="i-message-square-text" viewBox="0 0 24 24"><svg class="lucide lucide-message-square-text" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /> <path d="M13 8H7" /> <path d="M17 12H7" /></symbol>
-<symbol id="i-chart-pie" viewBox="0 0 24 24"><svg class="lucide lucide-chart-pie" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z" /> <path d="M21.21 15.89A10 10 0 1 1 8 2.83" /></symbol>
-<symbol id="i-wallet" viewBox="0 0 24 24"><svg class="lucide lucide-wallet" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <polyline points="7 10 12 15 17 10" /> <line x1="12" x2="12" y1="15" y2="3" /></symbol>
+<symbol id="i-arrow-up-right" viewBox="0 0 24 24"> <path d="M7 7h10v10" /> <path d="M7 17 17 7" /></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24"> <path d="M5 12h14" /> <path d="m12 5 7 7-7 7" /></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"> <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"> <circle cx="12" cy="12" r="4" /> <path d="M12 2v2" /> <path d="M12 20v2" /> <path d="m4.93 4.93 1.41 1.41" /> <path d="m17.66 17.66 1.41 1.41" /> <path d="M2 12h2" /> <path d="M20 12h2" /> <path d="m6.34 17.66-1.41 1.41" /> <path d="m19.07 4.93-1.41 1.41" /></symbol>
+<symbol id="i-shield-check" viewBox="0 0 24 24"> <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-smartphone" viewBox="0 0 24 24"> <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /> <path d="M12 18h.01" /></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"> <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /> <path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24"> <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" /></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"> <path d="M5 12h14" /> <path d="M12 5v14" /></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"> <path d="M20 6 9 17l-5-5" /></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24"> <circle cx="12" cy="12" r="10" /> <path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-landmark" viewBox="0 0 24 24"> <line x1="3" x2="21" y1="22" y2="22" /> <line x1="6" x2="6" y1="18" y2="11" /> <line x1="10" x2="10" y1="18" y2="11" /> <line x1="14" x2="14" y1="18" y2="11" /> <line x1="18" x2="18" y1="18" y2="11" /> <polygon points="12 2 20 7 4 7" /></symbol>
+<symbol id="i-cloud-off" viewBox="0 0 24 24"> <path d="m2 2 20 20" /> <path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193" /> <path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07" /></symbol>
+<symbol id="i-keyboard" viewBox="0 0 24 24"> <path d="M10 8h.01" /> <path d="M12 12h.01" /> <path d="M14 8h.01" /> <path d="M16 12h.01" /> <path d="M18 8h.01" /> <path d="M6 8h.01" /> <path d="M7 16h10" /> <path d="M8 12h.01" /> <rect width="20" height="16" x="2" y="4" rx="2" /></symbol>
+<symbol id="i-github" viewBox="0 0 24 24"> <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" /> <path d="M9 18c-4.51 2-5-2-7-2" /></symbol>
+<symbol id="i-message-square-text" viewBox="0 0 24 24"> <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /> <path d="M13 8H7" /> <path d="M17 12H7" /></symbol>
+<symbol id="i-chart-pie" viewBox="0 0 24 24"> <path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z" /> <path d="M21.21 15.89A10 10 0 1 1 8 2.83" /></symbol>
+<symbol id="i-wallet" viewBox="0 0 24 24"> <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
 
@@ -54,7 +59,7 @@
       <a href="#privacy">Privacy</a>
       <a href="#faq">FAQ</a>
     </div>
-    <button class="pb-iconbtn theme-btn" id="theme" type="button" aria-label="Switch between day and night">
+    <button class="pb-iconbtn theme-btn" id="theme" type="button" aria-label="Night mode" aria-pressed="false">
       <svg class="pb-ico moon" aria-hidden="true"><use href="#i-moon"/></svg>
       <svg class="pb-ico sun" aria-hidden="true"><use href="#i-sun"/></svg>
     </button>
@@ -70,7 +75,7 @@
     <div>
       <span class="pb-pill accent">Free · Android · Open source</span>
       <h1>Know where your cedis go. <span class="soft">Without typing a thing.</span></h1>
-      <p class="lead">Pebble reads the MTN MoMo and Telecel Cash texts you already get, files every payment under the right budget, and tells you how the month is going. Nothing ever leaves your phone.</p>
+      <p class="lead">Pebble reads the MTN MoMo and Telecel Cash texts you already get, turns every payment into an entry with the right budget already picked, and tells you how the month is going. You just tap Add. Nothing ever leaves your phone.</p>
       <div class="cta-row">
         <a class="pb-btn primary lg" href="https://github.com/basit-devBE/finance-tracker/releases/latest/download/pebble.apk"><svg class="pb-ico" aria-hidden="true"><use href="#i-download"/></svg>Download for Android</a>
         <a class="pb-btn soft lg" href="#how">See how it works</a>
@@ -78,18 +83,18 @@
       <p class="fine">Version 1.0.1 · 105 MB APK · No account needed</p>
     </div>
 
-    <div class="stage" aria-label="Pebble's home screen, with sample data">
+    <div class="stage" role="img" aria-label="Pebble's home screen, with sample data">
       <img class="float-pebble" src="/img/pebble-happy.svg" width="112" height="112" alt="">
       <div class="phone">
         <div class="screen">
           <div class="status"><span>18:05</span><span class="cam"></span><span>●●●</span></div>
           <p class="date">Sunday 6 December</p>
           <p class="hello">Good evening</p>
-          <div class="say"><img src="/img/pebble-happy.svg" width="46" height="46" alt=""><p>Nice and steady. <b>GH₵820.00</b> left in the plan for the next 25 days.</p></div>
+          <div class="say"><img src="/img/pebble-happy.svg" width="46" height="46" alt=""><p>Nice and steady. <b>GH₵920.00</b> left in the plan for the next 25 days.</p></div>
           <p class="date">Spent in December</p>
-          <div class="big money"><small>GH₵</small>180.00 <span class="of">of 1,000</span></div>
-          <div class="pb-progress"><i style="width:18%"></i></div>
-          <div class="mini-pills"><span class="ok">GH₵820.00 left</span><span>25 days</span></div>
+          <div class="big money"><small>GH₵</small>80.00 <span class="of">of 1,000</span></div>
+          <div class="pb-progress"><i style="width:8%"></i></div>
+          <div class="mini-pills"><span class="ok">GH₵920.00 left</span><span>25 days</span></div>
           <p class="label">Today</p>
           <div class="mini-card">
             <div class="pb-tx"><span class="pb-tile" style="background:#e7f6ef">↙</span><span class="pb-tx-text"><span class="pb-tx-title">Kwame Asante</span><span class="pb-tx-meta"><span class="sms-tag">SMS</span> Money in · Telecel</span></span><span class="pb-tx-amt in money">+120.00</span></div>
@@ -129,7 +134,7 @@
         <span class="x"><svg class="pb-ico" aria-hidden="true"><use href="#i-keyboard"/></svg></span>
         <h3>Typing every cedi</h3>
         <p>Manual entry works for a week. Then you miss a trotro fare, the numbers drift, and the app is quietly deleted.</p>
-        <p class="fix"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-circle-check"/></svg>Pebble adds MoMo and Telecel Cash payments for you, fees included.</p>
+        <p class="fix"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-circle-check"/></svg>Pebble picks up MoMo and Telecel Cash payments for you, fees included.</p>
       </article>
     </div>
   </div>
@@ -139,14 +144,14 @@
 <section class="section" id="how" data-theme="sky">
   <div class="wrap">
     <p class="eyebrow-line">How it works</p>
-    <h2 class="h2">Three steps, and two of them happen by themselves.</h2>
+    <h2 class="h2">Three steps, and Pebble does most of the work.</h2>
     <div class="steps">
       <article class="pb-media" data-theme="mint">
         <div class="pb-media-top"><span class="pb-eyebrow">/ 01</span><span class="pb-iconbtn on-media"><svg class="pb-ico" aria-hidden="true"><use href="#i-message-square-text"/></svg></span></div>
         <div>
           <div class="pb-media-meta">MTN MoMo · Telecel Cash</div>
-          <h3 class="pb-media-title">A text arrives. A transaction appears.</h3>
-          <p class="body">When your wallet texts you about a payment, Pebble turns it into a transaction with the amount, the person, the fee and your new balance.</p>
+          <h3 class="pb-media-title">A text arrives. Pebble drafts the entry.</h3>
+          <p class="body">When your wallet texts you about a payment, Pebble lines it up for you with the amount, the person, the fee and your new balance. Tap Add, or switch on auto-add and skip even that.</p>
           <div class="sms">Payment of GHS 35.00 to AKOSUA MENSAH. Reference: <b>lunch</b>. Fee: GHS 0.35.</div>
         </div>
       </article>
@@ -154,8 +159,8 @@
         <div class="pb-media-top"><span class="pb-eyebrow">/ 02</span><span class="pb-iconbtn on-media"><svg class="pb-ico" aria-hidden="true"><use href="#i-chart-pie"/></svg></span></div>
         <div>
           <div class="pb-media-meta">Reference first, then the person</div>
-          <h3 class="pb-media-title">"lunch" files itself under Food.</h3>
-          <p class="body">The reference you typed picks the budget: chop, waakye, trotro, data, light bill. No reference? Pebble remembers what you usually pay that person for.</p>
+          <h3 class="pb-media-title">"lunch" suggests Food.</h3>
+          <p class="body">The reference you typed picks the suggested budget: chop, waakye, trotro, data, light bill. No reference? Pebble remembers what you usually pay that person for.</p>
         </div>
       </article>
       <article class="pb-media" data-theme="honey">
@@ -176,13 +181,13 @@
     <div>
       <p class="eyebrow-line">Meet Pebble</p>
       <h2 class="h2">One number. One honest friend.</h2>
-      <p class="lead">Pebble's mood follows your month. Calm when you're on track, a little worried near the limit, honest when you've gone over. No charts to decode, no guilt trips.</p>
+      <p class="lead">Pebble's mood follows your month. Calm when you're ahead, a little worried when spending runs faster than the month, honest when the plan is used up. No charts to decode, no guilt trips.</p>
     </div>
     <div class="pb-card mood-card">
-      <div class="mood-row"><img src="/img/pebble-happy.svg" width="64" height="64" alt="Pebble, happy"><div><strong>Happy</strong><p>GH₵820 left with 25 days to go.</p><div class="pb-progress"><i style="width:18%"></i></div></div></div>
-      <div class="mood-row"><img src="/img/pebble-okay.svg" width="64" height="64" alt="Pebble, okay"><div><strong>Okay</strong><p>Spending a little faster than the month.</p><div class="pb-progress"><i style="width:55%"></i></div></div></div>
-      <div class="mood-row"><img src="/img/pebble-worried.svg" width="64" height="64" alt="Pebble, worried"><div><strong>Worried</strong><p>GH₵90 left in Transport. Easy does it.</p><div class="pb-progress warning"><i style="width:86%"></i></div></div></div>
-      <div class="mood-row"><img src="/img/pebble-over.svg" width="64" height="64" alt="Pebble, over budget"><div><strong>Over</strong><p>GH₵40 over on Airtime &amp; data this month.</p><div class="pb-progress over"><i style="width:100%"></i></div></div></div>
+      <div class="mood-row"><img src="/img/pebble-happy.svg" width="64" height="64" alt=""><div><strong>Happy</strong><p>Spending slower than the month. GH₵920 left.</p><div class="pb-progress"><i style="width:8%"></i></div></div></div>
+      <div class="mood-row"><img src="/img/pebble-okay.svg" width="64" height="64" alt=""><div><strong>Okay</strong><p>Right on pace. You're on track.</p><div class="pb-progress"><i style="width:55%"></i></div></div></div>
+      <div class="mood-row"><img src="/img/pebble-worried.svg" width="64" height="64" alt=""><div><strong>Worried</strong><p>Spending faster than the month, or one budget over.</p><div class="pb-progress warning"><i style="width:86%"></i></div></div></div>
+      <div class="mood-row"><img src="/img/pebble-over.svg" width="64" height="64" alt=""><div><strong>Over</strong><p>GH₵40 past your whole plan this month.</p><div class="pb-progress over"><i style="width:100%"></i></div></div></div>
     </div>
   </div>
 </section>
@@ -194,7 +199,7 @@
       <div class="band-art" aria-hidden="true"><img src="/img/pebble-happy.svg" width="200" height="200" alt=""><span><svg class="pb-ico lg"><use href="#i-lock"/></svg></span></div>
       <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-shield-check"/></svg>Private by design</span>
       <h2 style="margin-top:20px">No bank login. No cloud. <span>Just your phone.</span></h2>
-      <p class="lead">Pebble has no servers and no accounts. Your transactions live in one file on your phone, locked behind your fingerprint. Back it up with a passphrase only you know. The code is open, so anyone can check.</p>
+      <p class="lead">Pebble has no servers and no accounts. Your transactions live in one file on your phone. Lock the app with your fingerprint, and back it up with a passphrase only you know. The code is open, so anyone can check.</p>
       <div class="band-pills">
         <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-check"/></svg>No sign-up</span>
         <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-check"/></svg>No internet needed</span>
@@ -215,7 +220,7 @@
       <h2 class="h2">Get Pebble on your Android phone.</h2>
       <p class="lead">Pebble isn't on the Play Store yet, so you install it straight from here. The button always gives you the newest version.</p>
       <div class="works">
-        <span class="pb-pill">MTN MoMo</span><span class="pb-pill">Telecel Cash</span><span class="pb-pill">Two SIMs</span><span class="pb-pill">Cash and bank cards by hand</span>
+        <span class="pb-pill">MTN MoMo</span><span class="pb-pill">Telecel Cash</span><span class="pb-pill">Two SIMs</span><span class="pb-pill">Cash and bank accounts by hand</span>
       </div>
     </div>
     <div class="pb-card dl-card">
@@ -225,7 +230,7 @@
       <ol class="howto" style="margin-top:28px">
         <li><div><strong>Download pebble.apk</strong><span>Open this page on your phone and tap the button above.</span></div></li>
         <li><div><strong>Open the file and allow the install</strong><span>Android asks once to allow installs from your browser or file manager. Say yes for this one file.</span></div></li>
-        <li><div><strong>Let Pebble read your wallet texts</strong><span>It only keeps messages from MTN MoMo and Telecel Cash, and never one-time codes.</span></div></li>
+        <li><div><strong>Let Pebble read your wallet texts</strong><span>It only reads messages from MTN MoMo and Telecel Cash, and doesn't keep the text of one-time codes.</span></div></li>
       </ol>
       <p class="check">SHA-256 455ac0ef67866372f082dfceafc6c910bceca5ba133d4db447d38f782ffb75f9</p>
       <p class="fine"><a href="https://github.com/basit-devBE/finance-tracker/releases">All versions and release notes</a></p>
