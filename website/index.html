@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en" data-theme="violet">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pebble · Know where your cedis go</title>
+<meta name="description" content="Pebble reads your MTN MoMo and Telecel Cash texts and files every cedi for you. Budgets, an honest little friend, and nothing ever leaves your phone. Free and open source for Android.">
+<meta name="theme-color" content="#fafaf8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141413">
+<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://pebble.mobasit.online/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://pebble.mobasit.online/">
+<meta property="og:title" content="Pebble · Know where your cedis go">
+<meta property="og:description" content="Your MoMo and Telecel Cash texts become a clear budget. No sign-up, no cloud, no typing.">
+<meta property="og:image" content="https://pebble.mobasit.online/img/og.png">
+<meta property="og:image:width" content="1232">
+<meta property="og:image:height" content="711">
+<meta property="og:image:alt" content="Pebble's activity list, home screen with Pebble, and its privacy promises">
+<meta property="og:site_name" content="Pebble">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/components.css">
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/theme.js"></script>
+</head>
+<body class="pb">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-download" viewBox="0 0 24 24"> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /> <polyline points="7 10 12 15 17 10" /> <line x1="12" x2="12" y1="15" y2="3" /></symbol>
+<symbol id="i-arrow-up-right" viewBox="0 0 24 24"> <path d="M7 7h10v10" /> <path d="M7 17 17 7" /></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24"> <path d="M5 12h14" /> <path d="m12 5 7 7-7 7" /></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"> <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"> <circle cx="12" cy="12" r="4" /> <path d="M12 2v2" /> <path d="M12 20v2" /> <path d="m4.93 4.93 1.41 1.41" /> <path d="m17.66 17.66 1.41 1.41" /> <path d="M2 12h2" /> <path d="M20 12h2" /> <path d="m6.34 17.66-1.41 1.41" /> <path d="m19.07 4.93-1.41 1.41" /></symbol>
+<symbol id="i-shield-check" viewBox="0 0 24 24"> <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-smartphone" viewBox="0 0 24 24"> <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /> <path d="M12 18h.01" /></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"> <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /> <path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24"> <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" /></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"> <path d="M5 12h14" /> <path d="M12 5v14" /></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"> <path d="M20 6 9 17l-5-5" /></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24"> <circle cx="12" cy="12" r="10" /> <path d="m9 12 2 2 4-4" /></symbol>
+<symbol id="i-landmark" viewBox="0 0 24 24"> <line x1="3" x2="21" y1="22" y2="22" /> <line x1="6" x2="6" y1="18" y2="11" /> <line x1="10" x2="10" y1="18" y2="11" /> <line x1="14" x2="14" y1="18" y2="11" /> <line x1="18" x2="18" y1="18" y2="11" /> <polygon points="12 2 20 7 4 7" /></symbol>
+<symbol id="i-cloud-off" viewBox="0 0 24 24"> <path d="m2 2 20 20" /> <path d="M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193" /> <path d="M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07" /></symbol>
+<symbol id="i-keyboard" viewBox="0 0 24 24"> <path d="M10 8h.01" /> <path d="M12 12h.01" /> <path d="M14 8h.01" /> <path d="M16 12h.01" /> <path d="M18 8h.01" /> <path d="M6 8h.01" /> <path d="M7 16h10" /> <path d="M8 12h.01" /> <rect width="20" height="16" x="2" y="4" rx="2" /></symbol>
+<symbol id="i-github" viewBox="0 0 24 24"> <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" /> <path d="M9 18c-4.51 2-5-2-7-2" /></symbol>
+<symbol id="i-message-square-text" viewBox="0 0 24 24"> <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /> <path d="M13 8H7" /> <path d="M17 12H7" /></symbol>
+<symbol id="i-chart-pie" viewBox="0 0 24 24"> <path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z" /> <path d="M21.21 15.89A10 10 0 1 1 8 2.83" /></symbol>
+<symbol id="i-wallet" viewBox="0 0 24 24"> <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top top-bg">
+  <nav class="pb-nav" aria-label="Main">
+    <a class="pb-logo" href="#top"><img src="/img/pebble-happy.svg" width="30" height="30" alt="">Pebble</a>
+    <div class="pb-nav-links">
+      <a href="#problem">Why Pebble</a>
+      <a href="#how">How it works</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#faq">FAQ</a>
+    </div>
+    <button class="pb-iconbtn theme-btn" id="theme" type="button" aria-label="Night mode" aria-pressed="false">
+      <svg class="pb-ico moon" aria-hidden="true"><use href="#i-moon"/></svg>
+      <svg class="pb-ico sun" aria-hidden="true"><use href="#i-sun"/></svg>
+    </button>
+    <span class="pb-navpill"><span class="ver">v1.0.1</span><a class="pb-btn primary sm" href="#download">Get the app</a></span>
+  </nav>
+</header>
+
+<main id="main">
+
+<!-- Hero: mint, the happy mood -->
+<section class="hero" id="top" data-theme="mint">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="pb-pill accent">Free · Android · Open source</span>
+      <h1>Know where your cedis go. <span class="soft">Without typing a thing.</span></h1>
+      <p class="lead">Pebble reads the MTN MoMo and Telecel Cash texts you already get, turns every payment into an entry with the right budget already picked, and tells you how the month is going. You just tap Add. Nothing ever leaves your phone.</p>
+      <div class="cta-row">
+        <a class="pb-btn primary lg" href="https://github.com/basit-devBE/finance-tracker/releases/latest/download/pebble.apk"><svg class="pb-ico" aria-hidden="true"><use href="#i-download"/></svg>Download for Android</a>
+        <a class="pb-btn soft lg" href="#how">See how it works</a>
+      </div>
+      <p class="fine">Version 1.0.1 · 105 MB APK · No account needed</p>
+    </div>
+
+    <div class="stage" role="img" aria-label="Pebble's home screen, with sample data">
+      <img class="float-pebble" src="/img/pebble-happy.svg" width="112" height="112" alt="">
+      <div class="phone">
+        <div class="screen">
+          <div class="status"><span>18:05</span><span class="cam"></span><span>●●●</span></div>
+          <p class="date">Sunday 6 December</p>
+          <p class="hello">Good evening</p>
+          <div class="say"><img src="/img/pebble-happy.svg" width="46" height="46" alt=""><p>Nice and steady. <b>GH₵920.00</b> left in the plan for the next 25 days.</p></div>
+          <p class="date">Spent in December</p>
+          <div class="big money"><small>GH₵</small>80.00 <span class="of">of 1,000</span></div>
+          <div class="pb-progress"><i style="width:8%"></i></div>
+          <div class="mini-pills"><span class="ok">GH₵920.00 left</span><span>25 days</span></div>
+          <p class="label">Today</p>
+          <div class="mini-card">
+            <div class="pb-tx"><span class="pb-tile" style="background:#e7f6ef">↙</span><span class="pb-tx-text"><span class="pb-tx-title">Kwame Asante</span><span class="pb-tx-meta"><span class="sms-tag">SMS</span> Money in · Telecel</span></span><span class="pb-tx-amt in money">+120.00</span></div>
+            <div class="pb-divider"></div>
+            <div class="pb-tx"><span class="pb-tile" style="background:#fbf2dc">🍲</span><span class="pb-tx-text"><span class="pb-tx-title">Akosua Mensah</span><span class="pb-tx-meta"><span class="sms-tag">SMS</span> Food · "lunch"</span></span><span class="pb-tx-amt money">−35.00</span></div>
+            <div class="pb-divider"></div>
+            <div class="pb-tx"><span class="pb-tile" style="background:#e5f2f9">🚌</span><span class="pb-tx-text"><span class="pb-tx-title">Transport</span><span class="pb-tx-meta">"trotro" · MTN MoMo</span></span><span class="pb-tx-amt money">−12.00</span></div>
+            <div class="pb-divider"></div>
+            <div class="pb-tx"><span class="pb-tile" style="background:#f0ecfb">📱</span><span class="pb-tx-text"><span class="pb-tx-title">Airtime &amp; data</span><span class="pb-tx-meta">MTN MoMo · fee GH₵0.50</span></span><span class="pb-tx-amt money">−20.00</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- The problem: coral, the over-budget mood -->
+<section class="section" id="problem" data-theme="coral">
+  <div class="wrap">
+    <p class="eyebrow-line">The problem</p>
+    <h2 class="h2">Other money apps ask for too much.</h2>
+    <p class="lead">Most budgeting apps want your bank login, your data on their servers, or an evening a week typing in receipts. So people stop using them.</p>
+    <div class="problems">
+      <article class="pb-card problem">
+        <span class="x"><svg class="pb-ico" aria-hidden="true"><use href="#i-landmark"/></svg></span>
+        <h3>"Connect your bank"</h3>
+        <p>Handing a stranger's app the keys to your account is a big ask, and most Ghanaian wallets can't connect anyway.</p>
+        <p class="fix"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-circle-check"/></svg>Pebble never asks for a login. It reads the texts MTN and Telecel already send you.</p>
+      </article>
+      <article class="pb-card problem">
+        <span class="x"><svg class="pb-ico" aria-hidden="true"><use href="#i-cloud-off"/></svg></span>
+        <h3>Your money, on their servers</h3>
+        <p>Sign up, sync, upload. Your spending ends up in someone's database, ready to be sold, leaked or advertised against.</p>
+        <p class="fix"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-circle-check"/></svg>Pebble has no server. Everything stays in one file on your phone.</p>
+      </article>
+      <article class="pb-card problem">
+        <span class="x"><svg class="pb-ico" aria-hidden="true"><use href="#i-keyboard"/></svg></span>
+        <h3>Typing every cedi</h3>
+        <p>Manual entry works for a week. Then you miss a trotro fare, the numbers drift, and the app is quietly deleted.</p>
+        <p class="fix"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-circle-check"/></svg>Pebble picks up MoMo and Telecel Cash payments for you, fees included.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- How it works: sky, the explaining mood; each step card takes its own mood -->
+<section class="section" id="how" data-theme="sky">
+  <div class="wrap">
+    <p class="eyebrow-line">How it works</p>
+    <h2 class="h2">Three steps, and Pebble does most of the work.</h2>
+    <div class="steps">
+      <article class="pb-media" data-theme="mint">
+        <div class="pb-media-top"><span class="pb-eyebrow">/ 01</span><span class="pb-iconbtn on-media"><svg class="pb-ico" aria-hidden="true"><use href="#i-message-square-text"/></svg></span></div>
+        <div>
+          <div class="pb-media-meta">MTN MoMo · Telecel Cash</div>
+          <h3 class="pb-media-title">A text arrives. Pebble drafts the entry.</h3>
+          <p class="body">When your wallet texts you about a payment, Pebble lines it up for you with the amount, the person, the fee and your new balance. Tap Add, or switch on auto-add and skip even that.</p>
+          <div class="sms">Payment of GHS 35.00 to AKOSUA MENSAH. Reference: <b>lunch</b>. Fee: GHS 0.35.</div>
+        </div>
+      </article>
+      <article class="pb-media" data-theme="sky">
+        <div class="pb-media-top"><span class="pb-eyebrow">/ 02</span><span class="pb-iconbtn on-media"><svg class="pb-ico" aria-hidden="true"><use href="#i-chart-pie"/></svg></span></div>
+        <div>
+          <div class="pb-media-meta">Reference first, then the person</div>
+          <h3 class="pb-media-title">"lunch" suggests Food.</h3>
+          <p class="body">The reference you typed picks the suggested budget: chop, waakye, trotro, data, light bill. No reference? Pebble remembers what you usually pay that person for.</p>
+        </div>
+      </article>
+      <article class="pb-media" data-theme="honey">
+        <div class="pb-media-top"><span class="pb-eyebrow">/ 03</span><span class="pb-iconbtn on-media"><svg class="pb-ico" aria-hidden="true"><use href="#i-wallet"/></svg></span></div>
+        <div>
+          <div class="pb-media-meta">Budgets · Insights</div>
+          <h3 class="pb-media-title">You glance. Pebble tells you how it's going.</h3>
+          <p class="body">One number for the month, a bar per budget, and a friend whose face says it all. Cash and anything else you add by hand in a few taps.</p>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- Pebble's moods: the page default (violet by day, night at night) -->
+<section class="section" id="pebble">
+  <div class="wrap moods">
+    <div>
+      <p class="eyebrow-line">Meet Pebble</p>
+      <h2 class="h2">One number. One honest friend.</h2>
+      <p class="lead">Pebble's mood follows your month. Calm when you're ahead, a little worried when spending runs faster than the month, honest when the plan is used up. No charts to decode, no guilt trips.</p>
+    </div>
+    <div class="pb-card mood-card">
+      <div class="mood-row"><img src="/img/pebble-happy.svg" width="64" height="64" alt=""><div><strong>Happy</strong><p>Spending slower than the month. GH₵920 left.</p><div class="pb-progress"><i style="width:8%"></i></div></div></div>
+      <div class="mood-row"><img src="/img/pebble-okay.svg" width="64" height="64" alt=""><div><strong>Okay</strong><p>Right on pace. You're on track.</p><div class="pb-progress"><i style="width:55%"></i></div></div></div>
+      <div class="mood-row"><img src="/img/pebble-worried.svg" width="64" height="64" alt=""><div><strong>Worried</strong><p>Spending faster than the month, or one budget over.</p><div class="pb-progress warning"><i style="width:86%"></i></div></div></div>
+      <div class="mood-row"><img src="/img/pebble-over.svg" width="64" height="64" alt=""><div><strong>Over</strong><p>GH₵40 past your whole plan this month.</p><div class="pb-progress over"><i style="width:100%"></i></div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- Privacy: honey band -->
+<section class="section" id="privacy">
+  <div class="wrap">
+    <div class="pb-band" data-theme="honey">
+      <div class="band-art" aria-hidden="true"><img src="/img/pebble-happy.svg" width="200" height="200" alt=""><span><svg class="pb-ico lg"><use href="#i-lock"/></svg></span></div>
+      <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-shield-check"/></svg>Private by design</span>
+      <h2 style="margin-top:20px">No bank login. No cloud. <span>Just your phone.</span></h2>
+      <p class="lead">Pebble has no servers and no accounts. Your transactions live in one file on your phone. Lock the app with your fingerprint, and back it up with a passphrase only you know. The code is open, so anyone can check.</p>
+      <div class="band-pills">
+        <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-check"/></svg>No sign-up</span>
+        <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-check"/></svg>No internet needed</span>
+        <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-check"/></svg>No ads, no fees</span>
+        <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-lock"/></svg>Fingerprint lock</span>
+        <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-shield-check"/></svg>Passphrase backups</span>
+        <span class="pb-pill glass"><svg class="pb-ico sm" aria-hidden="true"><use href="#i-github"/></svg>Open source (MIT)</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Download: mint again, far from the hero -->
+<section class="section" id="download" data-theme="mint">
+  <div class="wrap dl">
+    <div>
+      <p class="eyebrow-line">Download</p>
+      <h2 class="h2">Get Pebble on your Android phone.</h2>
+      <p class="lead">Pebble isn't on the Play Store yet, so you install it straight from here. The button always gives you the newest version.</p>
+      <div class="works">
+        <span class="pb-pill">MTN MoMo</span><span class="pb-pill">Telecel Cash</span><span class="pb-pill">Two SIMs</span><span class="pb-pill">Cash and bank accounts by hand</span>
+      </div>
+    </div>
+    <div class="pb-card dl-card">
+      <h3>Pebble for Android</h3>
+      <div class="meta"><span class="pb-pill accent">Latest: v1.0.1</span><span class="pb-pill">105 MB</span><span class="pb-pill">Free</span></div>
+      <a class="pb-btn primary lg" href="https://github.com/basit-devBE/finance-tracker/releases/latest/download/pebble.apk" style="width:100%"><svg class="pb-ico" aria-hidden="true"><use href="#i-download"/></svg>Download the APK</a>
+      <ol class="howto" style="margin-top:28px">
+        <li><div><strong>Download pebble.apk</strong><span>Open this page on your phone and tap the button above.</span></div></li>
+        <li><div><strong>Open the file and allow the install</strong><span>Android asks once to allow installs from your browser or file manager. Say yes for this one file.</span></div></li>
+        <li><div><strong>Let Pebble read your wallet texts</strong><span>It only reads messages from MTN MoMo and Telecel Cash, and doesn't keep the text of one-time codes.</span></div></li>
+      </ol>
+      <p class="check">SHA-256 455ac0ef67866372f082dfceafc6c910bceca5ba133d4db447d38f782ffb75f9</p>
+      <p class="fine"><a href="https://github.com/basit-devBE/finance-tracker/releases">All versions and release notes</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ: sky -->
+<section class="section" id="faq" data-theme="sky">
+  <div class="wrap">
+    <p class="eyebrow-line">Questions</p>
+    <h2 class="h2">Good to know.</h2>
+    <div class="faq">
+      <details><summary>Is it really free?<svg class="pb-ico" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a"><p>Yes. No ads, no subscription, no fees. Pebble has no servers to pay for, and the code is open source under the MIT licence.</p></div></details>
+      <details><summary>Does it work without internet?<svg class="pb-ico" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a"><p>Yes. Pebble reads texts that arrive on your phone and keeps everything on the phone. It never needs a connection.</p></div></details>
+      <details><summary>What happens if I delete my SMS messages?<svg class="pb-ico" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a"><p>Nothing changes in Pebble. Once a payment is added, it lives in Pebble's own records. The only thing you lose is the option to scan your inbox again for those old texts.</p></div></details>
+      <details><summary>Does money outside my budgets still count?<svg class="pb-ico" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a"><p>Yes. Your overall plan is all your budgets added together, and every cedi you spend counts against it, even in a category without its own budget. Give that category a budget when you want to track it separately.</p></div></details>
+      <details><summary>How do updates work?<svg class="pb-ico" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a"><p>Download the newest APK from this page and install it over the old one. Your data stays. If Android says "App not installed", the download was probably incomplete: delete the file and download it again.</p></div></details>
+      <details><summary>Why isn't it on the Play Store or iPhone?<svg class="pb-ico" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a"><p>Reading wallet texts needs SMS permission, which the Play Store restricts, so Pebble is installed directly for now. iPhones don't let apps read texts at all, so there's no iPhone version.</p></div></details>
+      <details><summary>Why does the app say "Finance Tracker"?<svg class="pb-ico" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a"><p>That was Pebble's working name. The next update shows the new name; nothing else changes.</p></div></details>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <a class="pb-logo" href="#top"><img src="/img/pebble-happy.svg" width="26" height="26" alt="">Pebble</a>
+    <nav aria-label="Footer">
+      <a href="https://github.com/basit-devBE/finance-tracker">Source code</a>
+      <a href="https://github.com/basit-devBE/finance-tracker/releases">Releases</a>
+      <a href="https://github.com/basit-devBE/finance-tracker/blob/main/SECURITY.md">Report a security issue</a>
+      <a href="https://github.com/basit-devBE/finance-tracker/blob/main/LICENSE">MIT licence</a>
+    </nav>
+  </div>
+</footer>
+
+<script src="/js/site.js" defer></script>
+</body>
+</html>
