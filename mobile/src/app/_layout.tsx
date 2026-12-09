@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 
 import { DbProvider } from '@/db/DbProvider';
 import { AppLock } from '@/features/lock/AppLock';
+import { NotificationSync } from '@/features/notifications/NotificationSync';
 import { SmsSync } from '@/features/sms/SmsSync';
 import { UndoToast } from '@/features/transactions/UndoToast';
 import { colors } from '@/theme/tokens';
@@ -62,6 +63,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings/start-day" />
         <Stack.Screen name="settings/sms" />
         <Stack.Screen name="settings/sms-formats" />
+        <Stack.Screen name="settings/notifications" />
         <Stack.Screen name="review" />
         <Stack.Screen name="settings/backup" />
         <Stack.Screen name="account/[id]" />
@@ -74,6 +76,7 @@ export default function RootLayout() {
       </Stack>
       <UndoToast />
       <SmsSync />
+      <NotificationSync />
       <AppLock />
     </DbProvider>
   );

@@ -131,6 +131,14 @@ export default function SettingsScreen() {
           />
         </Group>
 
+        <Group label="Reminders">
+          <ListRow
+            title="Notifications"
+            subtitle="Cash check-ins, messages to review, weekly and monthly summaries"
+            onPress={() => router.push('/settings/notifications')}
+          />
+        </Group>
+
         <Group label="Budget">
           <ListRow title="Month starts on" value={ordinal(startDay)} onPress={() => router.push('/settings/start-day')} />
         </Group>

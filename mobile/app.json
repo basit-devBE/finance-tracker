@@ -36,7 +36,14 @@
         }
       ],
       "expo-sqlite",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#A487F2"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
