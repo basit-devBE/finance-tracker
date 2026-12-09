@@ -186,6 +186,12 @@ Saved whenever the user taps **"This was a transfer to/from …"**, so the same 
 | `sms_last_scan_at` | — | |
 | `app_lock` | `0` | |
 | `last_backup_at` | — | |
+| `notif_asked` | — | `1` once the notification permission has been asked for (after onboarding). |
+| `notif_daily` | on | Cash check-in. Each `notif_*` switch is on unless set to `0`. |
+| `notif_daily_hour` | `20` | 18–22. |
+| `notif_review` | on | Messages to review. |
+| `notif_weekly` | on | Sunday summary. |
+| `notif_month` | on | New budget month. |
 
 ---
 
@@ -362,6 +368,16 @@ The mascot-moods mockup text will be updated to match this.
 - **Encryption of backups:** *decided (owner, 2026-12-05):* **optional passphrase**, off by default. When on, the backup is encrypted (AES-256-GCM, key from the passphrase with PBKDF2-SHA256); the app warns that a forgotten passphrase means the backup can't be restored.
 - **Drive backup:** *decided:* the backup file comes first (Phase 9); automatic Drive backup is added later, once a Google Cloud project is set up.
 - **CSV export:** transactions with date, kind, amount (GH₵ decimal), account, to-account, category, payee, note, source. A confirmation warns that the file isn't protected.
+
+### 3.14 Notifications (local only)
+Scheduled on the phone with no push server, and nothing is sent anywhere. The app's code doesn't run while it's closed, so the whole plan (`lib/notificationPlan.ts`) is rebuilt on app start, on coming back, on going to the background, and when the last of any overlapping SMS syncs finishes. Nothing is scheduled before onboarding or without permission. While the app is open, reminders stay silent.
+- **Cash check-in** (Reminders): every evening at `notif_daily_hour`, 14 evenings ahead. Tonight's is skipped if hand-added spending (an expense) is already dated today. The wording rotates. A tap opens Add.
+- **Messages to review** (Reminders): only when messages are waiting, at 18:00 and at least 2 h after the plan is made (otherwise 18:00 the next day). It shows the count. A tap opens Review.
+- **Your week** (Summaries): Sundays at 19:00, the next 3 Sundays. The figures ("GH₵X spent since Monday, mostly on Food") are quoted only when they were read within 24 h of that Sunday; otherwise the wording is general. A tap opens Insights.
+- **New month** (Summaries): 08:00 on the first day of the next budget month (this month's, if it's before 08:00 on its first day). A tap opens Budgets, or New budget when there are none.
+- **Lock screen:** Summaries are SECRET (never shown on the lock screen). Reminders are PRIVATE and carry no amounts or names.
+- **Times are approximate:** there's no exact-alarm permission, so Android may defer a notification to save battery.
+- **Later:** payment captured (native, from the SMS receiver), and budget warning / over budget.
 
 ### 3.13 Rounding
 - Money is shown with 2 decimals, except per-day, "usually spend" and the Insights comparison figures (whole cedis).

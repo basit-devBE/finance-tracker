@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { SwipeTabBar } from '@/components/SwipeTabBar';
 import { useDb } from '@/db/DbProvider';
 import { isOnboardingDone } from '@/db/onboarding';
+import { askForNotificationsOnce } from '@/features/notifications/NotificationSync';
 import { colors } from '@/theme/tokens';
 
 /**
@@ -22,7 +23,12 @@ export default function TabsLayout() {
     useCallback(() => {
       let alive = true;
       isOnboardingDone(db)
-        .then((done) => alive && setOnboarded(done))
+        .then((done) => {
+          if (!alive) return;
+          setOnboarded(done);
+          // Reminders are on by default: ask once, the first time Home shows after onboarding.
+          if (done) askForNotificationsOnce(db).catch((e) => console.error('Notification permission failed', e));
+        })
         .catch((e) => {
           console.error('Could not read onboarding state', e);
           if (alive) setOnboarded(true); // don't trap the user in onboarding because of a read error

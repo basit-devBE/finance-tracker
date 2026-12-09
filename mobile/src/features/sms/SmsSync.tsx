@@ -13,11 +13,13 @@ import { syncSms } from './sync';
 export function SmsSync() {
   const db = useDb();
   useEffect(() => {
-    void syncSms(db);
+    // syncSms rebuilds the reminders itself when its last merged run finishes.
+    const sync = () => void syncSms(db);
+    sync();
     const app = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void syncSms(db);
+      if (s === 'active') sync();
     });
-    const arrived = SmsReader?.addListener('onSmsArrived', () => void syncSms(db));
+    const arrived = SmsReader?.addListener('onSmsArrived', sync);
     return () => {
       app.remove();
       arrived?.remove();
