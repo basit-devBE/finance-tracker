@@ -4,6 +4,7 @@ import type { Db } from '@/db/db';
 import { reparseOldSms, saveCapturedSms, type CapturedSms } from '@/db/sms';
 import { autoAddFromInbox, loadInbox } from '@/db/smsInbox';
 import { getSetting, setSetting } from '@/db/settings';
+import { refreshNotifications } from '@/features/notifications/notifications';
 import { ALL_SENDERS } from '@/lib/smsSenders';
 import { SmsReader } from '../../../modules/sms-reader';
 
@@ -133,6 +134,10 @@ export function syncSms(db: Db): Promise<number> {
     if (again) {
       again = false;
       void syncSms(db);
+    } else {
+      // Only the last run of a merged chain rebuilds the reminders, once everything is saved,
+      // so "messages to review" always has the final count.
+      void refreshNotifications(db);
     }
   });
   return run;

@@ -24,13 +24,13 @@ export async function notificationInputs(db: Db, now: Date = new Date()): Promis
   const helloDue = now < new Date(s.getFullYear(), s.getMonth(), s.getDate(), MONTH_HOUR);
   const next = helloDue ? current : nextPeriod(current, startDay);
 
-  // Something typed in by hand for today (not an SMS, not a fee row) means tonight's cash
-  // check-in isn't needed.
+  // Spending typed in by hand for today (not an SMS, not a fee row, not income or a transfer)
+  // means tonight's cash check-in isn't needed.
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   const byHand = await db.first<{ n: number }>(
     `SELECT COUNT(*) AS n FROM transactions
-     WHERE source = 'manual' AND kind <> 'transfer' AND parent_id IS NULL AND occurred_at >= ? AND occurred_at < ?`,
+     WHERE source = 'manual' AND kind = 'expense' AND parent_id IS NULL AND occurred_at >= ? AND occurred_at < ?`,
     [today.getTime(), tomorrow.getTime()],
   );
 

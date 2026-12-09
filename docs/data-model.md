@@ -370,8 +370,8 @@ The mascot-moods mockup text will be updated to match this.
 - **CSV export:** transactions with date, kind, amount (GH₵ decimal), account, to-account, category, payee, note, source. A confirmation warns that the file isn't protected.
 
 ### 3.14 Notifications (local only)
-Scheduled on the phone with no push server, and nothing is sent anywhere. The app's code doesn't run while it's closed, so the whole plan (`lib/notificationPlan.ts`) is rebuilt on app start, on coming back, on going to the background, and after every SMS sync. Nothing is scheduled before onboarding or without permission. While the app is open, reminders stay silent.
-- **Cash check-in** (Reminders): every evening at `notif_daily_hour`, 14 evenings ahead. Tonight's is skipped if a non-transfer, hand-added transaction is already dated today. The wording rotates. A tap opens Add.
+Scheduled on the phone with no push server, and nothing is sent anywhere. The app's code doesn't run while it's closed, so the whole plan (`lib/notificationPlan.ts`) is rebuilt on app start, on coming back, on going to the background, and when the last of any overlapping SMS syncs finishes. Nothing is scheduled before onboarding or without permission. While the app is open, reminders stay silent.
+- **Cash check-in** (Reminders): every evening at `notif_daily_hour`, 14 evenings ahead. Tonight's is skipped if hand-added spending (an expense) is already dated today. The wording rotates. A tap opens Add.
 - **Messages to review** (Reminders): only when messages are waiting, at 18:00 and at least 2 h after the plan is made (otherwise 18:00 the next day). It shows the count. A tap opens Review.
 - **Your week** (Summaries): Sundays at 19:00, the next 3 Sundays. The figures ("GH₵X spent since Monday, mostly on Food") are quoted only when they were read within 24 h of that Sunday; otherwise the wording is general. A tap opens Insights.
 - **New month** (Summaries): 08:00 on the first day of the next budget month (this month's, if it's before 08:00 on its first day). A tap opens Budgets, or New budget when there are none.

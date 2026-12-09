@@ -63,9 +63,12 @@ test('before 8 am on the first day, the hello is still for this month', async ()
   assert.deepEqual(i.nextPeriodStart, new Date(2027, 0, 1));
 });
 
-test('a transfer typed in today does not count as spending added', async () => {
+test('a transfer or income typed in today does not count as spending added', async () => {
   const momo = (await createAccount(db, { name: 'MoMo', kind: 'momo', openingBalance: c(100), openingAt: at(2026, 11, 1) })).id;
-  await createTransaction(db, { kind: 'transfer', amount: c(20), accountId: acct, toAccountId: momo, occurredAt: D(2026, 12, 11, 9).getTime() });
+  const today = D(2026, 12, 11, 9).getTime();
+  await createTransaction(db, { kind: 'transfer', amount: c(20), accountId: acct, toAccountId: momo, occurredAt: today });
+  const salary = (await listCategories(db, { kind: 'income' }))[0].id;
+  await createTransaction(db, { kind: 'income', amount: c(900), accountId: acct, categoryId: salary, occurredAt: today });
   assert.equal((await notificationInputs(db, now)).addedByHandToday, false);
 });
 

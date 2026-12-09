@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
 import { useDb } from '@/db/DbProvider';
-import { refreshNotifications } from '@/features/notifications/notifications';
 import { SmsReader } from '../../../modules/sms-reader';
 
 import { syncSms } from './sync';
@@ -14,10 +13,8 @@ import { syncSms } from './sync';
 export function SmsSync() {
   const db = useDb();
   useEffect(() => {
-    // After each sync the reminders are rebuilt, so "messages waiting" has the new count.
-    // Always, not only when this call added something: overlapping syncs merge into one run
-    // whose count goes to the first caller. Rebuilding is cheap and merges the same way.
-    const sync = () => void syncSms(db).then(() => refreshNotifications(db));
+    // syncSms rebuilds the reminders itself when its last merged run finishes.
+    const sync = () => void syncSms(db);
     sync();
     const app = AppState.addEventListener('change', (s) => {
       if (s === 'active') sync();

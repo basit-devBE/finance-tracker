@@ -124,8 +124,8 @@ export default function NotificationsScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <AppText muted>
           Gentle reminders from Pebble. They’re made on your phone, and nothing is sent anywhere. Summaries with
-          amounts never show on the lock screen. Times are approximate: Android may hold a reminder back a few
-          minutes to save battery.
+          amounts never show on the lock screen. Times are approximate: Android may hold a reminder back to save
+          battery.
         </AppText>
 
         {permission && off ? (
