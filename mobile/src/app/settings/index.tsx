@@ -14,6 +14,7 @@ import { allBalances } from '@/db/balances';
 import { useDb } from '@/db/DbProvider';
 import { resetDatabase } from '@/db/migrate';
 import { getMonthStartDay, getSetting, setSetting } from '@/db/settings';
+import { bankAlertsAvailable } from '@/features/bankAlerts/listener';
 import { canLock, unlockWithDevice } from '@/features/lock/AppLock';
 import type { Account } from '@/db/types';
 import { formatCedis } from '@/lib/money';
@@ -145,6 +146,13 @@ export default function SettingsScreen() {
 
         {__DEV__ ? (
           <Group label="Developer (test builds only)">
+            {bankAlertsAvailable ? (
+              <ListRow
+                title="GCB notifications (test)"
+                subtitle="Phase 1: listener, access and what it caught"
+                onPress={() => router.push('/settings/gcb-alerts-test')}
+              />
+            ) : null}
             <ListRow
               title="Reset app data"
               subtitle="Deletes everything and starts again from onboarding"

@@ -14,5 +14,19 @@
         <action android:name="android.provider.Telephony.SMS_RECEIVED" />
       </intent-filter>
     </receiver>
+    <!--
+      GCB app notifications (feature flag GCB_NOTIFICATIONS). Disabled until the app turns it on;
+      disabled, it isn't listed in Android's Notification access screen. The code keeps only the
+      GCB app's notifications and ignores every other app's.
+    -->
+    <service
+      android:name="expo.modules.smsreader.GcbNotificationListener"
+      android:enabled="false"
+      android:exported="true"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+    </service>
   </application>
 </manifest>

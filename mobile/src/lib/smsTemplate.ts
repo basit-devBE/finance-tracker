@@ -48,7 +48,9 @@ export function smsTemplate(body: string): string {
       const words = run.trim().split(/\s+/);
       // After "to", a lower-case word is wording ("continue to enjoy"), not a name.
       if (lead === 'to' && /^[a-z]/.test(words[0])) return whole;
-      const allWording = words.every((w) => KEEP.has(w.toUpperCase().replace(/[.,:]$/, '')) || /^(NAME|PHONE|ID|URL|DATE|TIME|REF|#|GHS|-)$/.test(w));
+      // "number" is wording only here ("to MTN Mobile Money number, PHONE"), never inside a
+      // run of capitalised words, where it could be part of a name.
+      const allWording = words.every((w) => KEEP.has(w.toUpperCase().replace(/[.,:]$/, '')) || /^(NAME|PHONE|ID|URL|DATE|TIME|REF|#|GHS|-|number,?)$/.test(w));
       return allWording ? whole : `${lead} NAME${/\s$/.test(run) ? ' ' : ''}`;
     },
   );
