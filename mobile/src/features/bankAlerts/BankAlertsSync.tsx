@@ -2,21 +2,32 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
 import { useDb } from '@/db/DbProvider';
+import { SmsReader } from '../../../modules/sms-reader';
 
 import { applyBankAlertsState } from './listener';
+import { syncBankAlerts } from './sync';
 
 /**
- * Keeps the GCB notification listener in line with the feature flag and the user's switch, at
- * start and whenever the app comes back. Renders nothing. (Saving what it caught is Phase 2.)
+ * Keeps the GCB notification listener in line with the feature flag and the user's switch, and
+ * moves what it caught into the inbox: at start, whenever the app comes back, and as soon as a
+ * GCB notification arrives. Renders nothing.
  */
 export function BankAlertsSync() {
   const db = useDb();
   useEffect(() => {
-    void applyBankAlertsState(db);
+    const run = () => {
+      // The listener state first: a flag-off build clears the queue before anything is saved.
+      void applyBankAlertsState(db).then(() => syncBankAlerts(db));
+    };
+    run();
     const app = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void applyBankAlertsState(db);
+      if (s === 'active') run();
     });
-    return () => app.remove();
+    const arrived = SmsReader?.addListener('onBankAlertArrived', () => void syncBankAlerts(db));
+    return () => {
+      app.remove();
+      arrived?.remove();
+    };
   }, [db]);
   return null;
 }

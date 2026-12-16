@@ -22,7 +22,9 @@ export type SmsRow = {
   body: string | null;
   received_at: number;
   sim_slot: number | null;
-  provider: 'mtn' | 'telecel';
+  provider: 'mtn' | 'telecel' | 'gcb';
+  /** 'notification' for GCB app notifications. */
+  channel: 'sms' | 'notification';
   parse_status: 'parsed' | 'unrecognised' | 'not_money';
   direction: 'in' | 'out' | null;
   amount: number | null;
@@ -62,8 +64,12 @@ export type InboxItem = {
   /** Fee to record: as stated, or worked out from the balance when the format hides it. */
   fee: number;
   elevy: number;
-  /** "Looks like you already added this": a hand-entered entry on the same account, day and amount. */
-  match: { id: number; label: string } | null;
+  /**
+   * "Looks like you already added this": a hand-entered entry on the same account, day and amount.
+   * With `asTransfer`: the other half of your own transfer, saved earlier as income or spending
+   * on the other account; "Same one" turns it into this transfer.
+   */
+  match: { id: number; label: string; asTransfer?: { fromAccountId: number; toAccountId: number } } | null;
   /** A transfer to or from one of the user's own accounts. */
   selfTransfer: boolean;
   suggestion: Suggestion;
@@ -158,8 +164,16 @@ async function loadContext(db: Db): Promise<Context> {
   };
 }
 
+/**
+ * The accounts a message can belong to: the active ones of its provider. MoMo wallets for MTN
+ * and Telecel; the GCB account(s) for GCB app notifications.
+ */
+function accountsFor(ctx: Context, sms: SmsRow): Account[] {
+  return ctx.accounts.filter((a) => a.provider === sms.provider && (sms.provider === 'gcb' ? a.kind === 'bank' : a.kind === 'momo'));
+}
+
 /** Spec §3.9 step 3: the user's own account on the other side, if this is a transfer to/from yourself. */
-function ownCounterparty(sms: SmsRow, ctx: Context, thisAccount: number): number | null {
+function ownCounterparty(sms: SmsRow, ctx: Context, thisAccount: number, hint: SmsHint | null = null): number | null {
   const others = ctx.accounts.filter((a) => a.id !== thisAccount);
   const number = sms.counterparty_number ? normalizeGhanaPhone(sms.counterparty_number) : null;
   if (number) {
@@ -172,14 +186,18 @@ function ownCounterparty(sms: SmsRow, ctx: Context, thisAccount: number): number
     if (byHolder) return byHolder.id;
   }
   for (const key of counterpartyKeys(sms)) {
+    // The owner's own name says nothing about which account (it's on every self-transfer).
+    if (ctx.owner && key.replace(/\s+/g, ' ').trim() === ctx.owner) continue;
     const learnt = ctx.learnt.get(key);
     if (learnt != null && others.some((a) => a.id === learnt)) return learnt;
   }
   // The owner's own name on another network → that network's wallet, if there's exactly one.
+  // A bank transfer that names no bank (Telecel's "Ref: GIPS Transfer") → the only bank account.
   if (ctx.owner && name && ctx.owner === name) {
     const net = sms.counterparty_network;
+    const bank = net?.endsWith('bank') || (net == null && hint === 'bank');
     const sameNet = others.filter((a) =>
-      net === 'mtn' || net === 'telecel' || net === 'at' ? a.provider === net : net?.endsWith('bank') ? a.kind === 'bank' : false,
+      net === 'mtn' || net === 'telecel' || net === 'at' ? a.provider === net : bank ? a.kind === 'bank' : false,
     );
     if (sameNet.length === 1) return sameNet[0].id;
   }
@@ -215,6 +233,33 @@ async function otherHalf(db: Db, sms: SmsRow, accountId: number, otherAccount: n
      ORDER BY ABS(t.occurred_at - ?), t.id LIMIT 1`,
     [accountId, sms.amount, otherAccount, otherAccount, from, to, sms.direction, sms.occurred_at],
   );
+}
+
+/**
+ * The other half of a transfer to yourself, saved as income (or spending) on the other account
+ * from that account's own message: e.g. MTN's "received from GCB Bank" SMS added as income
+ * before the GCB notification came. Same amount, around the same time. Only ever offered.
+ */
+async function savedAsOtherKind(db: Db, ctx: Context, sms: SmsRow, accountId: number, otherAccount: number): Promise<Transaction | null> {
+  if (sms.amount == null || sms.occurred_at == null) return null;
+  const [from, to] = aroundDay(sms.occurred_at);
+  const found = await db.all<Transaction & { sms_id: number }>(
+    `SELECT t.*, s.id AS sms_id FROM transactions t JOIN sms_messages s ON s.transaction_id = t.id AND s.direction = ?
+     WHERE t.kind = ? AND t.parent_id IS NULL AND t.account_id = ? AND t.amount = ?
+       AND t.occurred_at >= ? AND t.occurred_at < ?
+       AND NOT EXISTS (SELECT 1 FROM sms_messages o WHERE o.transaction_id = t.id AND o.direction = ?)
+     ORDER BY ABS(t.occurred_at - ?), t.id`,
+    [sms.direction === 'out' ? 'in' : 'out', sms.direction === 'out' ? 'income' : 'expense', otherAccount, sms.amount, from, to, sms.direction, sms.occurred_at],
+  );
+  for (const t of found) {
+    // Only when that message itself names this account as yours (e.g. "… from GCB Bank" with
+    // your name): a friend's GHS 50 the same day is never offered.
+    const other = await db.first<SmsRow>('SELECT * FROM sms_messages WHERE id = ?', [t.sms_id]);
+    if (!other) continue;
+    const p = other.body && other.provider ? parseSms(other.provider, other.body) : null;
+    if (ownCounterparty(other, ctx, otherAccount, p?.status === 'parsed' ? p.hint : null) === accountId) return t;
+  }
+  return null;
 }
 
 /**
@@ -296,7 +341,7 @@ async function evaluate(
   let fee = sms.fee ?? 0;
   let match: InboxItem['match'] = null;
   if (accountId != null) {
-    selfOther = ownCounterparty(sms, ctx, accountId);
+    selfOther = ownCounterparty(sms, ctx, accountId, parsed.hint);
     fee = await workedOutFee(db, sms, parsed, accountId);
     let half: Transaction | null = null;
     if (selfOther != null) {
@@ -314,6 +359,16 @@ async function evaluate(
         id: m.id,
         label: m.note || m.payee || `${m.category_name ?? (m.kind === 'transfer' ? 'Transfer' : 'Entry')} · ${formatCedis(m.amount)}`,
       };
+    } else if (selfOther != null) {
+      const w = await savedAsOtherKind(db, ctx, sms, accountId, selfOther);
+      if (w) {
+        const account = ctx.accounts.find((a) => a.id === selfOther);
+        match = {
+          id: w.id,
+          label: [w.payee ?? (w.kind === 'income' ? 'Money in' : 'Money out'), account?.name ?? 'your other account', formatCedis(w.amount)].join(' · '),
+          asTransfer: sms.direction === 'out' ? { fromAccountId: accountId, toAccountId: selfOther } : { fromAccountId: selfOther, toAccountId: accountId },
+        };
+      }
     }
   }
 
@@ -346,7 +401,7 @@ export async function evaluateForAccount(db: Db, smsId: number, accountId: numbe
   if (!sms) return null;
   const parsed = reparse(sms);
   if (!parsed) return null;
-  const candidates = ctx.accounts.filter((a) => a.kind === 'momo' && a.provider === sms.provider);
+  const candidates = accountsFor(ctx, sms);
   const r = await evaluate(db, ctx, sms, parsed, accountId, candidates, false);
   return r.kind === 'item' ? r.item : null;
 }
@@ -396,7 +451,7 @@ async function runInbox(db: Db): Promise<InboxResult> {
   let noAccount = 0;
 
   for (const sms of rows) {
-    const providerAccounts = ctx.accounts.filter((a) => a.kind === 'momo' && a.provider === sms.provider);
+    const providerAccounts = accountsFor(ctx, sms);
     const parsed = sms.parse_status === 'parsed' ? reparse(sms) : null;
     const routed = await routeSms(db, sms, providerAccounts, parsed?.feeStated ?? true);
     // Only from a state the app set itself: never overrides what the user just did.
@@ -450,7 +505,14 @@ export async function inboxCount(db: Db): Promise<number> {
  * waiting can be linked; returns false if it was already handled. Adds the message's fees if
  * the entry had none (only on the side the money left from).
  */
-async function linkSmsToTransaction(db: Db, smsId: number, transactionId: number, fee: number, elevy: number): Promise<boolean> {
+async function linkSmsToTransaction(
+  db: Db,
+  smsId: number,
+  transactionId: number,
+  fee: number,
+  elevy: number,
+  asTransfer?: { fromAccountId: number; toAccountId: number },
+): Promise<boolean> {
   return db.transaction(async (tx) => {
     const sms = await tx.first<SmsRow>('SELECT * FROM sms_messages WHERE id = ?', [smsId]);
     const t = await tx.first<Transaction & { fees: number }>(
@@ -465,6 +527,13 @@ async function linkSmsToTransaction(db: Db, smsId: number, transactionId: number
     if (!changes) return false;
     markInboxChanged();
     const patch: Parameters<typeof updateTransaction>[2] = {};
+    if (asTransfer && t.kind !== 'transfer') {
+      // The earlier half was saved as income/spending: it becomes the transfer (one entry).
+      patch.kind = 'transfer';
+      patch.accountId = asTransfer.fromAccountId;
+      patch.toAccountId = asTransfer.toAccountId;
+      patch.categoryId = null;
+    }
     if (t.source === 'manual' && sms.occurred_at != null) patch.occurredAt = sms.occurred_at;
     if (t.fees === 0 && (fee > 0 || elevy > 0)) {
       patch.fee = fee;
@@ -475,9 +544,20 @@ async function linkSmsToTransaction(db: Db, smsId: number, transactionId: number
   });
 }
 
-/** "Same one": this message is the entry the user already added. Fee as shown on the card. */
-export async function sameAsExisting(db: Db, smsId: number, transactionId: number, direction: 'in' | 'out', fee: number, elevy: number) {
-  const ok = await linkSmsToTransaction(db, smsId, transactionId, direction === 'out' ? fee : 0, direction === 'out' ? elevy : 0);
+/**
+ * "Same one": this message is the entry the user already added. Fee as shown on the card.
+ * `asTransfer` (from the card's match) turns that entry into the transfer between your accounts.
+ */
+export async function sameAsExisting(
+  db: Db,
+  smsId: number,
+  transactionId: number,
+  direction: 'in' | 'out',
+  fee: number,
+  elevy: number,
+  asTransfer?: { fromAccountId: number; toAccountId: number },
+) {
+  const ok = await linkSmsToTransaction(db, smsId, transactionId, direction === 'out' ? fee : 0, direction === 'out' ? elevy : 0, asTransfer);
   if (!ok) throw new Error('This message was already handled.');
   await followSmsBalances(db);
 }
@@ -499,6 +579,19 @@ export type AddChoice = {
 
 /** "Add it": create the entry from the message (spec §3.9 step 7). Remembers self-transfers (§2.6b). */
 export async function addFromSms(db: Db, smsId: number, choice: AddChoice): Promise<number> {
+  // A transfer whose other half was just recorded (e.g. both halves added from Review in one
+  // go): this message is that transfer, not a second one.
+  if (choice.kind === 'transfer' && choice.otherAccountId != null) {
+    const sms = await db.first<SmsRow>('SELECT * FROM sms_messages WHERE id = ?', [smsId]);
+    const half = sms ? await otherHalf(db, sms, choice.accountId, choice.otherAccountId) : null;
+    if (sms && half) {
+      const out = sms.direction === 'out';
+      if (await linkSmsToTransaction(db, smsId, half.id, out ? choice.fee : 0, out ? choice.elevy : 0)) {
+        await followSmsBalances(db);
+        return half.id;
+      }
+    }
+  }
   const id = await addFromSmsOnly(db, smsId, choice);
   await followSmsBalances(db);
   return id;
@@ -529,7 +622,9 @@ async function addFromSmsOnly(db: Db, smsId: number, choice: AddChoice): Promise
     await tx.run("UPDATE sms_messages SET review_status = 'added', transaction_id = ? WHERE id = ?", [created.id, smsId]);
     markInboxChanged();
     if (transfer && choice.otherAccountId != null) {
+      const owner = (await getSetting(tx, 'owner_name'))?.toLowerCase().replace(/\s+/g, ' ').trim();
       for (const key of counterpartyKeys(sms)) {
+        if (owner && key.replace(/\s+/g, ' ').trim() === owner) continue;
         await tx.run(
           `INSERT INTO counterparty_accounts (counterparty_key, account_id) VALUES (?, ?)
            ON CONFLICT(counterparty_key) DO UPDATE SET account_id = excluded.account_id`,

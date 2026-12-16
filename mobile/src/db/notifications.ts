@@ -4,6 +4,8 @@ import { getMonthStartDay, getSetting } from './settings.ts';
 import { inboxCount } from './smsInbox.ts';
 import { periodTotals, spentByCategory } from './totals.ts';
 import { nextPeriod, periodFor, periodName } from '../lib/period.ts';
+import { BANK_ALERTS_SETTING } from '../lib/bankAlerts.ts';
+import { GCB_NOTIFICATIONS, isOn } from '../lib/flags.ts';
 import { MONTH_HOUR, prefsFromSettings, weekStart, type PlanInput } from '../lib/notificationPlan.ts';
 
 const PREF_KEYS = ['notif_daily', 'notif_daily_hour', 'notif_review', 'notif_weekly', 'notif_month'];
@@ -40,11 +42,12 @@ export async function notificationInputs(db: Db, now: Date = new Date()): Promis
   const top = (await spentByCategory(db, monday, end))[0];
 
   const smsOn = (await getSetting(db, 'sms_enabled')) === '1';
+  const bankAlertsOn = isOn(GCB_NOTIFICATIONS) && (await getSetting(db, BANK_ALERTS_SETTING)) === '1';
 
   return {
     now,
     prefs,
-    pendingReview: smsOn ? await inboxCount(db) : 0,
+    pendingReview: smsOn || bankAlertsOn ? await inboxCount(db) : 0,
     addedByHandToday: (byHand?.n ?? 0) > 0,
     weekSpent: spent,
     weekTop: top ? top.name : null,

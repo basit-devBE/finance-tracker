@@ -124,6 +124,8 @@ List icons always come from the **category**. There are no per-transaction icons
 ### 2.5 `sms_messages`
 Only messages from **allow-listed senders** are ever read or stored. Confirmed on the owner's phone in Phase 7: **`MobileMoney`** (MTN MoMo) and **`T-CASH`** (Telecel Cash; older messages say `T Cash`, compared without spaces or punctuation). Promo senders such as `MTN`, `MTNGhana`, `Telecel` and `Telecel-FBB` are ignored. Every other SMS is ignored and never touched.
 
+Since schema v3 the table also holds **GCB app notifications** (`docs/plans/gcb-notifications.md`; behind the `GCB_NOTIFICATIONS` flag and the user's `bank_alerts_enabled` switch). Only notifications from the GCB app (`com.modefin.gcbui`) are kept; every other app's are ignored on the spot. They're stored with `provider = 'gcb'`, `channel = 'notification'`, `sender = 'GCB app'` and no SIM, and go through the same parsing, routing and Review as SMS. Settings → SMS counts and lists only `channel = 'sms'`.
+
 | Column | Type | Notes |
 |---|---|---|
 | id | INTEGER PK | |
@@ -131,8 +133,9 @@ Only messages from **allow-listed senders** are ever read or stored. Confirmed o
 | body | TEXT? | Full text. **Set to null only for OTP/PIN messages**. Other `not_money` messages (promos, notices, echoes) keep their text so a later parser can still read one that was misfiled. |
 | received_at | INTEGER | |
 | sim_slot | INTEGER? | Which SIM it arrived on: 0 = SIM 1, 1 = SIM 2, null if unknown. Android reports a **subscription ID** (on the live broadcast and in the inbox's `sub_id`), not the slot; capture maps it with `SubscriptionManager.getActiveSubscriptionInfo(id).getSimSlotIndex()` and stores null if that fails (e.g. an old message from a SIM since removed). |
-| fingerprint | TEXT **unique** | Hash of `sender + body + local day of received_at`. There's no exact timestamp, because the live receiver and the inbox scan report slightly different times. A genuinely repeated message on another day is still kept. On top of the fingerprint, a message with the same provider and text as one stored **within 36 hours** is treated as the same message (the receiver and the scan can land either side of midnight). The receiver records when the phone got the message, like the inbox does, not the network's send time. |
-| provider | TEXT? | `mtn` · `telecel` |
+| fingerprint | TEXT **unique** | Hash of `sender + body + local day of received_at` (for a notification, `received_at` is the notification's own time). There's no exact timestamp, because the live receiver and the inbox scan report slightly different times. A genuinely repeated message on another day is still kept. On top of the fingerprint, a message with the same provider and text as one stored **within 36 hours** is treated as the same message (the receiver and the scan can land either side of midnight). The receiver records when the phone got the message, like the inbox does, not the network's send time. |
+| provider | TEXT? | `mtn` · `telecel` · `gcb` (v3) |
+| channel | TEXT | `sms` (default) · `notification` (v3: a GCB app notification) |
 | parser_version | INTEGER | Rows below the current version are re-parsed: those still `pending`, and those the parser set aside as `not_money`. Never rows turned into entries, or messages the user chose to ignore. |
 | parse_status | TEXT | `parsed` · `unrecognised` · `not_money` |
 | direction | TEXT? | `in` · `out` |
@@ -184,6 +187,8 @@ Saved whenever the user taps **"This was a transfer to/from …"**, so the same 
 | `sms_auto_add` | `0` | |
 | `sms_auto_add_at` | — | When auto-add was last switched on. Messages already waiting stay in Review. |
 | `sms_last_scan_at` | — | |
+| `bank_alerts_enabled` | `0` | GCB app notifications switched on (only offered while the `GCB_NOTIFICATIONS` flag isn't `off`). |
+| `bank_alerts_hidden` | `0` | How many GCB notifications arrived with their text hidden by Android ("sensitive content", most likely OTPs). Counted, not saved or shown in Review. |
 | `app_lock` | `0` | |
 | `last_backup_at` | — | |
 | `notif_asked` | — | `1` once the notification permission has been asked for (after onboarding). |
@@ -292,6 +297,7 @@ The mascot-moods mockup text will be updated to match this.
    - **Catch-up scan** runs on app start, on returning to the app, and when the receiver reports a new message. It reads the inbox from `sms_last_scan_at` (minus 10 minutes of overlap; repeats are dropped by fingerprint). The **first** scan starts at the earliest account's `opening_at`: older payments are already in the opening balances.
    - The live receiver keeps only allow-listed senders and queues them natively, so a message that arrives while the app is closed is picked up on next start.
    - Messages are parsed when saved (Phase 7 rows, saved before the parser existed, have `parser_version` 0 and are re-parsed on the next sync).
+   - **GCB app notifications** (schema v3, flag and switch on) are queued natively by the notification listener and saved by their own sync (`features/bankAlerts/sync.ts`) on app start, on returning to the app, and when one arrives. Notifications Android hid as "sensitive" have no text and are dropped. GCB's format ("GHS X was debited from your account … and credited to <network> number, <phone>, <NAME>. Transaction ID: …") gives money out with the person, number and network; its date has no time, so the arrival time is used. OTPs keep no text; other notices are `not_money`. Routing uses the active GCB accounts (none → `no_account`; two → Review asks). Details and CSV export show "From the GCB app" / `gcb_app` from the linked message's `channel`, while `transactions.source` stays `sms`.
    - **Order:** OTP and failure messages are set aside first; then the payment rules run; only if none matches are the notice/echo rules and the promo guess (no transaction ID and no balance figure) applied. A real payment that also warns "never share your OTP" still counts.
    - **Echoes:** some payments produce two SMS (MTN airtime: "Your payment … to MTN AIRTIME" + "successfully purchased … Airtime"; XtraCash: "received/transferred" + "Payout/Your repayment …"). Only the first of each pair is money; the echo is `not_money`.
    - **MoMo Boost / XtraBalance:** a draw ("You have used X GHS … from MoMo Boost") is money **in** (the overdraft covers a payment); "An amount X GHS has been repaid" is money out (access fee included). Together they net to what really left the wallet.
@@ -320,6 +326,8 @@ The mascot-moods mockup text will be updated to match this.
    If it finds one **whose other side is the account the message names as yours**, the message is linked to it (`matched`, not shown in Review). The search covers the previous, same and next day (transfers cross midnight). A transfer that only matches on amount and day, for a message that doesn't look like a transfer to yourself, is never linked automatically: Review shows it as "Looks like you already added this" (step 4) and the user decides. This works whichever message arrives first, and when the transfer was entered by hand. As with "Same one", the message's fee and E-levy rows are added if the transfer has none.
 
    Otherwise the message is suggested as a **Transfer** (out: from this account to the matched one; in: into this account). The user picks the other account if it's unknown.
+
+   If instead the other half was **added earlier as income (or spending) on the other account** from that account's own message (e.g. MTN's "received … from GCB Bank" added as income before the GCB notification came), Review shows it as "Looks like you already added this" and **Same one** turns that entry into the transfer, so it's counted once. Never done automatically, and never auto-added. Offered only when that earlier message itself names this account as yours (by number, your name with the network or bank, or "from GCB Bank"): a friend's payment of the same amount is never offered. Adding a transfer whose other half was recorded meanwhile links the message to it instead of adding it again, and **Add all** leaves transfers to yourself out (both halves are often waiting together). The owner's own name is never learnt as a counterparty (it's on every self-transfer, whichever account).
 4. **Manual-entry match.** Looks for a manual transaction on the same account, same amount, same **day**, of a matching shape (`out` ↔ expense or transfer-out, `in` ↔ income or transfer-in), not already linked to a message.
    - If found, Review shows "Looks like you already added this".
    - **Same one** links the message (`matched`), copies the message's exact time onto the entry, and adds the message's fee rows if the entry had none.
@@ -372,7 +380,7 @@ The mascot-moods mockup text will be updated to match this.
 ### 3.14 Notifications (local only)
 Scheduled on the phone with no push server, and nothing is sent anywhere. The app's code doesn't run while it's closed, so the whole plan (`lib/notificationPlan.ts`) is rebuilt on app start, on coming back, on going to the background, and when the last of any overlapping SMS syncs finishes. Nothing is scheduled before onboarding or without permission. While the app is open, reminders stay silent.
 - **Cash check-in** (Reminders): every evening at `notif_daily_hour`, 14 evenings ahead. Tonight's is skipped if hand-added spending (an expense) is already dated today. The wording rotates. A tap opens Add.
-- **Messages to review** (Reminders): only when messages are waiting, at 18:00 and at least 2 h after the plan is made (otherwise 18:00 the next day). It shows the count. A tap opens Review.
+- **Messages to review** (Reminders): only when SMS reading or GCB notifications are on and messages are waiting, at 18:00 and at least 2 h after the plan is made (otherwise 18:00 the next day). It shows the count. A tap opens Review.
 - **Your week** (Summaries): Sundays at 19:00, the next 3 Sundays. The figures ("GH₵X spent since Monday, mostly on Food") are quoted only when they were read within 24 h of that Sunday; otherwise the wording is general. A tap opens Insights.
 - **New month** (Summaries): 08:00 on the first day of the next budget month (this month's, if it's before 08:00 on its first day). A tap opens Budgets, or New budget when there are none.
 - **Lock screen:** Summaries are SECRET (never shown on the lock screen). Reminders are PRIVATE and carry no amounts or names.
@@ -385,7 +393,7 @@ Scheduled on the phone with no push server, and nothing is sent anywhere. The ap
 
 ---
 
-## 4. SQL (schema v1, then v2)
+## 4. SQL (schema v1, then v2, then v3)
 
 Connection setup (every open, outside migrations):
 ```sql
@@ -589,6 +597,53 @@ CREATE UNIQUE INDEX accounts_active_sim ON accounts(sim_slot)
 PRAGMA user_version = 2;
 ```
 
+Migration 3 (GCB app notifications, kept with the SMS: provider `gcb` and a `channel` column). SQLite can't change a CHECK in place, so the table is rebuilt with explicit column lists. No table references `sms_messages`, so this is safe with foreign keys on:
+```sql
+DROP INDEX IF EXISTS sms_provider_txn;
+DROP INDEX IF EXISTS sms_review;
+DROP INDEX IF EXISTS sms_transaction;
+CREATE TABLE sms_messages_v3 (
+  id INTEGER PRIMARY KEY,
+  sender TEXT NOT NULL,
+  body TEXT,
+  received_at INTEGER NOT NULL,
+  sim_slot INTEGER,
+  fingerprint TEXT NOT NULL UNIQUE,
+  provider TEXT CHECK (provider IN ('mtn','telecel','gcb')),
+  channel TEXT NOT NULL DEFAULT 'sms' CHECK (channel IN ('sms','notification')),
+  parser_version INTEGER NOT NULL,
+  parse_status TEXT NOT NULL CHECK (parse_status IN ('parsed','unrecognised','not_money')),
+  direction TEXT CHECK (direction IN ('in','out')),
+  amount INTEGER, fee INTEGER, elevy INTEGER, balance_after INTEGER,
+  counterparty TEXT,
+  counterparty_number TEXT,
+  counterparty_network TEXT,
+  reference TEXT,
+  provider_txn_id TEXT,
+  occurred_at INTEGER,
+  review_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (review_status IN ('pending','added','matched','ignored','deleted','no_account','duplicate')),
+  transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  CHECK (review_status NOT IN ('added','matched') OR transaction_id IS NOT NULL)
+);
+INSERT INTO sms_messages_v3
+  (id, sender, body, received_at, sim_slot, fingerprint, provider, channel, parser_version, parse_status,
+   direction, amount, fee, elevy, balance_after, counterparty, counterparty_number, counterparty_network,
+   reference, provider_txn_id, occurred_at, review_status, transaction_id, created_at)
+SELECT id, sender, body, received_at, sim_slot, fingerprint, provider, 'sms', parser_version, parse_status,
+   direction, amount, fee, elevy, balance_after, counterparty, counterparty_number, counterparty_network,
+   reference, provider_txn_id, occurred_at, review_status, transaction_id, created_at
+FROM sms_messages;
+DROP TABLE sms_messages;
+ALTER TABLE sms_messages_v3 RENAME TO sms_messages;
+CREATE UNIQUE INDEX sms_provider_txn ON sms_messages(provider, provider_txn_id)
+  WHERE provider_txn_id IS NOT NULL;
+CREATE INDEX sms_review ON sms_messages(review_status);
+CREATE INDEX sms_transaction ON sms_messages(transaction_id);
+PRAGMA user_version = 3;
+```
+
 `transactions` is created before `sms_messages`. Forward references would work in SQLite anyway, but this order reads naturally.
 
 ---
@@ -664,5 +719,6 @@ Building the data layer and its QA review turned up gaps in the rules, not in th
 - ~~Encrypt backups with a passphrase?~~ Decided: optional passphrase (§3.12).
 
 ## 8. Later (parked by the owner)
+- **GCB app notifications** are being added behind a feature flag (`docs/plans/gcb-notifications.md`): transfers made in the GCB app, which sends no SMS for them.
 - **GCB card debits by SMS.** The owner's phone has messages from sender `GCB Bank` (73 found in Phase 7): debits from the GCB card. Not read for now (GCB stays manual). Adding it later means: allow-list `GCB Bank`, a GCB parser, and routing to the GCB account. The owner may need to adjust alert settings with GCB first.
 - **"Don't count this category"** (from the Phase 5 research): let a category, e.g. rent or savings, stay out of the monthly plan, as Monzo and Copilot allow.

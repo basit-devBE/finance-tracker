@@ -11,6 +11,8 @@ import { isOn, type FlagState } from './flags.ts';
 
 /** Settings key for the user's switch ('1' = on). */
 export const BANK_ALERTS_SETTING = 'bank_alerts_enabled';
+/** How many GCB notifications arrived with their text hidden by Android (not saved). */
+export const BANK_ALERTS_HIDDEN_SETTING = 'bank_alerts_hidden';
 
 export type ListenerPlan = {
   /** Switch the component on (true) or off (false), or leave it (null). */

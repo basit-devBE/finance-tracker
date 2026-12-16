@@ -204,6 +204,52 @@ ALTER TABLE accounts ADD COLUMN sim_slot INTEGER CHECK (sim_slot IN (0, 1));
 CREATE UNIQUE INDEX accounts_active_sim ON accounts(sim_slot)
   WHERE sim_slot IS NOT NULL AND archived_at IS NULL;
 `,
+  // v3: GCB app notifications live with the SMS: provider 'gcb' and a channel column
+  // (docs/plans/gcb-notifications.md §5). SQLite can't change a CHECK, so the table is rebuilt.
+  `
+DROP INDEX IF EXISTS sms_provider_txn;
+DROP INDEX IF EXISTS sms_review;
+DROP INDEX IF EXISTS sms_transaction;
+CREATE TABLE sms_messages_v3 (
+  id INTEGER PRIMARY KEY,
+  sender TEXT NOT NULL,
+  body TEXT,
+  received_at INTEGER NOT NULL,
+  sim_slot INTEGER,
+  fingerprint TEXT NOT NULL UNIQUE,
+  provider TEXT CHECK (provider IN ('mtn','telecel','gcb')),
+  channel TEXT NOT NULL DEFAULT 'sms' CHECK (channel IN ('sms','notification')),
+  parser_version INTEGER NOT NULL,
+  parse_status TEXT NOT NULL CHECK (parse_status IN ('parsed','unrecognised','not_money')),
+  direction TEXT CHECK (direction IN ('in','out')),
+  amount INTEGER, fee INTEGER, elevy INTEGER, balance_after INTEGER,
+  counterparty TEXT,
+  counterparty_number TEXT,
+  counterparty_network TEXT,
+  reference TEXT,
+  provider_txn_id TEXT,
+  occurred_at INTEGER,
+  review_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (review_status IN ('pending','added','matched','ignored','deleted','no_account','duplicate')),
+  transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  CHECK (review_status NOT IN ('added','matched') OR transaction_id IS NOT NULL)
+);
+INSERT INTO sms_messages_v3
+  (id, sender, body, received_at, sim_slot, fingerprint, provider, channel, parser_version, parse_status,
+   direction, amount, fee, elevy, balance_after, counterparty, counterparty_number, counterparty_network,
+   reference, provider_txn_id, occurred_at, review_status, transaction_id, created_at)
+SELECT id, sender, body, received_at, sim_slot, fingerprint, provider, 'sms', parser_version, parse_status,
+   direction, amount, fee, elevy, balance_after, counterparty, counterparty_number, counterparty_network,
+   reference, provider_txn_id, occurred_at, review_status, transaction_id, created_at
+FROM sms_messages;
+DROP TABLE sms_messages;
+ALTER TABLE sms_messages_v3 RENAME TO sms_messages;
+CREATE UNIQUE INDEX sms_provider_txn ON sms_messages(provider, provider_txn_id)
+  WHERE provider_txn_id IS NOT NULL;
+CREATE INDEX sms_review ON sms_messages(review_status);
+CREATE INDEX sms_transaction ON sms_messages(transaction_id);
+`,
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.length;

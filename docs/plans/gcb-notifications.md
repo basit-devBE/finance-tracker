@@ -148,7 +148,10 @@ whole inbox for one bank would be worse):
   **`occurredAt null`** (the text has a date but no time; midnight would put a same-day transfer
   before the account's opening time and hide it, `smsInbox.ts:418`. The arrival time is used).
 - Login/OTP/promo notifications → `not_money` (`secret` for OTP/PIN). A redacted placeholder →
-  `unrecognised` with no text kept.
+  `unrecognised` with no text kept. **Changed in Phase 2:** hidden notifications aren't saved at
+  all, only counted (`bank_alerts_hidden`, shown on the Phase 3 screen). Android hides OTP-like
+  ones, so a Review card for each would mostly be login codes; a real transfer GCB showed hidden
+  would still show up in the count.
 - Anything else → `unrecognised` (shown in Review) until a rule is added.
 - `parseSms(provider, body)` dispatches `'gcb'`, so re-parsing works unchanged.
 - **Routing** goes through the existing `routeSms` with the active GCB accounts (v2 dropped the
@@ -249,3 +252,23 @@ fallback, enable before opening; migration is the first table rebuild, with expl
 the spec §4 update the schema test needs; self-transfer linking unproven until the MTN wording
 is known; `notification.when` instead of `postTime`; missed-notification counter; `bankAlerts`
 naming.
+
+## 11. Phase 2 build + QA
+
+Built: migration 3, `parseGcb`, `saveBankAlerts`, GCB routing, `syncBankAlerts` (start,
+foreground, arrival), reminder gate, Review/Details/CSV wording. An independent QA pass found
+12 points; fixed:
+- **Double counts:** "Same one" could turn an unrelated income into the transfer (now only an
+  entry whose own message names this account as yours); "Add all" with both halves waiting made
+  two transfers (self-transfers left out of Add all, and adding a transfer whose other half was
+  just recorded links instead); the owner's own name was learnt as one account and sent the next
+  transfer the wrong way (never learnt, and old ones ignored).
+- **OTP rule:** the safety line and a date made unknown money formats look like OTPs and lost
+  their text; an OTP naming an amount kept its text. Now the safety line, dates, amounts and
+  masked account numbers are taken out before looking for a code next to an OTP word.
+- Transaction IDs with dashes are read whole; one under 4 characters isn't trusted.
+- Hidden notifications are counted (§6); old GCB rows are re-parsed by their own sync; "From the
+  GCB app" only when the notification made the entry, not when it matched one later.
+- Left as planned: GCB fees aren't in the notification, so none are recorded and the GCB
+  balance may drift by any fee (the owner can adjust it). Not unit-tested: `syncBankAlerts`
+  itself (React Native module), checked on the phone instead.
