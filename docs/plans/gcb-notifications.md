@@ -272,3 +272,9 @@ foreground, arrival), reminder gate, Review/Details/CSV wording. An independent 
 - Left as planned: GCB fees aren't in the notification, so none are recorded and the GCB
   balance may drift by any fee (the owner can adjust it). Not unit-tested: `syncBankAlerts`
   itself (React Native module), checked on the phone instead.
+
+### 11b. Phase 2 phone result (2026-12-16): works
+On the owner's Pixel 6 (dev build, JavaScript reloaded): migration 3 ran on real data, a GCB app
+transfer was saved from the queue into the inbox (`[gcb] sync: queued 1, new 1`) and showed in
+Review, and the owner confirmed the changes worked. The Metro log had no errors and no
+notification text (counts only).
