@@ -6,12 +6,20 @@ import { markInboxChanged } from './smsInbox.ts';
 /** A message as captured from the phone (live receiver or inbox scan). */
 export type CapturedSms = { address: string; body: string; date: number; simSlot?: number | null };
 
+export type CapturedProvider = 'mtn' | 'telecel' | 'gcb';
+
+/** A GCB app notification from the native listener's queue. */
+export type CapturedBankAlert = { text: string; when: number };
+
+/** What a GCB app notification is stored as (`sender`); shown in Review. Not the package name. */
+export const GCB_APP_SENDER = 'GCB app';
+
 /**
  * The parser fields for a message, as stored (spec §2.5). `not_money` is never offered in
  * Review. Its text is kept (a later parser may read it after all) except for OTP/PIN messages,
  * which keep none.
  */
-function parsedColumns(provider: 'mtn' | 'telecel', body: string, receivedAt: number) {
+function parsedColumns(provider: CapturedProvider, body: string, receivedAt: number) {
   const r = parseSms(provider, body);
   if (r.status !== 'parsed') {
     return {
@@ -81,14 +89,59 @@ export async function saveCapturedSms(db: Db, messages: CapturedSms[], now: numb
   });
 }
 
+/**
+ * Save GCB app notifications (plan §4.1, §5): provider 'gcb', channel 'notification', no SIM.
+ * Same repeat rules as SMS: same text within 36 hours, the fingerprint, and the unique GCB
+ * transaction ID. Returns how many were new.
+ */
+export async function saveBankAlerts(db: Db, alerts: CapturedBankAlert[], now: number = Date.now()): Promise<number> {
+  if (!alerts.length) return 0;
+  return db.transaction(async (tx) => {
+    let added = 0;
+    for (const a of alerts) {
+      const text = a.text.trim();
+      if (!text) continue;
+      const receivedAt = Math.round(a.when);
+      const twin = await tx.first<{ id: number }>(
+        "SELECT id FROM sms_messages WHERE provider = 'gcb' AND body = ? AND ABS(received_at - ?) < ?",
+        [text, receivedAt, DUPLICATE_WINDOW_MS],
+      );
+      if (twin) continue;
+      const cols = parsedColumns('gcb', text, receivedAt);
+      const { changes } = await tx.run(
+        `INSERT OR IGNORE INTO sms_messages
+           (sender, received_at, sim_slot, fingerprint, provider, channel, parser_version, created_at, ${PARSED_COLS.join(', ')})
+         VALUES (?, ?, NULL, ?, 'gcb', 'notification', ?, ?, ${PARSED_COLS.map(() => '?').join(', ')})`,
+        [
+          GCB_APP_SENDER, receivedAt, smsFingerprint(GCB_APP_SENDER, text, receivedAt), PARSER_VERSION, now,
+          ...PARSED_COLS.map((k) => cols[k] as BindValue),
+        ],
+      );
+      added += changes;
+    }
+    if (added) markInboxChanged();
+    return added;
+  });
+}
+
+/** Whether an entry was made from a GCB app notification (not just matched by one later). */
+export async function madeFromNotification(db: Db, transactionId: number): Promise<boolean> {
+  const row = await db.first<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM sms_messages WHERE transaction_id = ? AND channel = 'notification' AND review_status = 'added'",
+    [transactionId],
+  );
+  return (row?.n ?? 0) > 0;
+}
+
 export type SmsStats = { total: number; bySim: { simSlot: number | null; n: number }[]; latest: { id: number; sender: string; body: string | null; received_at: number; sim_slot: number | null }[] };
 
 /** For the Settings screen: how much has been captured, per SIM, and the newest few. */
 export async function smsStats(db: Db): Promise<SmsStats> {
   const [total, bySim, latest] = await Promise.all([
-    db.first<{ n: number }>('SELECT COUNT(*) AS n FROM sms_messages'),
-    db.all<{ simSlot: number | null; n: number }>('SELECT sim_slot AS simSlot, COUNT(*) AS n FROM sms_messages GROUP BY sim_slot ORDER BY sim_slot'),
-    db.all<SmsStats['latest'][number]>('SELECT id, sender, body, received_at, sim_slot FROM sms_messages ORDER BY received_at DESC, id DESC LIMIT 5'),
+    // SMS only: GCB app notifications have their own screen and no SIM.
+    db.first<{ n: number }>("SELECT COUNT(*) AS n FROM sms_messages WHERE channel = 'sms'"),
+    db.all<{ simSlot: number | null; n: number }>("SELECT sim_slot AS simSlot, COUNT(*) AS n FROM sms_messages WHERE channel = 'sms' GROUP BY sim_slot ORDER BY sim_slot"),
+    db.all<SmsStats['latest'][number]>("SELECT id, sender, body, received_at, sim_slot FROM sms_messages WHERE channel = 'sms' ORDER BY received_at DESC, id DESC LIMIT 5"),
   ]);
   return { total: total?.n ?? 0, bySim, latest };
 }
@@ -101,7 +154,7 @@ export async function smsStats(db: Db): Promise<SmsStats> {
  */
 export async function reparseOldSms(db: Db): Promise<number> {
   return db.transaction(async (tx) => {
-    const rows = await tx.all<{ id: number; provider: 'mtn' | 'telecel'; body: string | null; received_at: number }>(
+    const rows = await tx.all<{ id: number; provider: CapturedProvider; body: string | null; received_at: number }>(
       `SELECT id, provider, body, received_at FROM sms_messages
        WHERE parser_version < ? AND body IS NOT NULL AND transaction_id IS NULL
          -- Waiting, or set aside by the parser as not money. Never one the user chose to ignore.

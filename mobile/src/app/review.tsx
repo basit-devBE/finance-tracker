@@ -139,7 +139,8 @@ export default function ReviewScreen() {
     });
   };
 
-  const readyItems = (items ?? []).filter((i) => !i.match && picks[i.sms.id] && ready(picks[i.sms.id]));
+  // Transfers to yourself are added one at a time: the other half may be waiting too.
+  const readyItems = (items ?? []).filter((i) => !i.match && !i.selfTransfer && picks[i.sms.id] && ready(picks[i.sms.id]));
   const total = (items?.length ?? 0) + unreadable.length;
 
   return (
@@ -151,7 +152,7 @@ export default function ReviewScreen() {
             <Pebble mood="happy" size={72} />
             <AppText variant="heading">All caught up</AppText>
             <AppText muted style={styles.center}>
-              New MoMo payments will show up here for you to check.
+              New MoMo and bank payments will show up here for you to check.
             </AppText>
           </View>
         ) : (
@@ -194,7 +195,7 @@ export default function ReviewScreen() {
             onChange={() => setSheetFor(i)}
             onAdd={() => void run(i.sms.id, () => add(i))}
             onIgnore={() => void run(i.sms.id, () => ignoreSms(db, i.sms.id))}
-            onSame={() => void run(i.sms.id, () => sameAsExisting(db, i.sms.id, i.match!.id, i.sms.direction!, i.fee, i.elevy))}
+            onSame={() => void run(i.sms.id, () => sameAsExisting(db, i.sms.id, i.match!.id, i.sms.direction!, i.fee, i.elevy, i.match!.asTransfer))}
           />
         ))}
 
@@ -210,7 +211,7 @@ export default function ReviewScreen() {
                   <AppText variant="caption">
                     {u.sms.sender} · {fullDateTime(u.sms.received_at)}
                   </AppText>
-                  <AppText variant="label">{u.sms.body}</AppText>
+                  <AppText variant="label">{u.sms.body ?? 'No text was kept.'}</AppText>
                   <View style={styles.actions}>
                     <Button label="Ignore" variant="soft" style={styles.flex} onPress={() => void run(u.sms.id, () => ignoreSms(db, u.sms.id))} />
                     <Button label="Add by hand" style={styles.flex} onPress={() => router.push('/add')} />
@@ -224,7 +225,7 @@ export default function ReviewScreen() {
         {noAccount ? (
           <View style={styles.notice}>
             <AppText variant="label">
-              {noAccount} message{noAccount === 1 ? ' is' : 's are'} from a wallet you haven’t added (or one whose SIM isn’t set). Add it
+              {noAccount} message{noAccount === 1 ? ' is' : 's are'} from a wallet or bank account you haven’t added (or a wallet whose SIM isn’t set). Add it
               in Settings and they’ll show up here.
             </AppText>
             <Button label="Open Settings" variant="soft" size="sm" style={styles.start} onPress={() => router.push('/settings')} />
@@ -322,7 +323,7 @@ function ReviewCard({
         <View style={styles.from}>
           {account ? <AccountIcon initial={account.initial} color={account.color} size={24} /> : null}
           <AppText variant="caption">
-            {account?.name ?? 'Which wallet?'} · SMS · {time}
+            {account?.name ?? (i.sms.provider === 'gcb' ? 'Which account?' : 'Which wallet?')} · {i.sms.channel === 'notification' ? 'GCB app' : 'SMS'} · {time}
           </AppText>
         </View>
         {i.candidates.length > 1 ? (
@@ -348,6 +349,9 @@ function ReviewCard({
         {i.match ? (
           <View style={styles.match}>
             <AppText variant="label">Looks like you already added this: “{i.match.label}”.</AppText>
+            {i.match.asTransfer ? (
+              <AppText variant="caption">“Same one” turns it into a transfer between your accounts.</AppText>
+            ) : null}
           </View>
         ) : null}
 

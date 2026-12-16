@@ -569,10 +569,69 @@ function parseTelecel(b: string): SmsParseResult {
   return { status: 'unrecognised' };
 }
 
-/** Read one message. `provider` comes from the sender (allow-list). */
-export function parseSms(provider: 'mtn' | 'telecel', body: string): SmsParseResult {
+// ---------- GCB app notifications ----------
+
+/**
+ * GCB app notifications (docs/plans/gcb-notifications.md §6). Seen on the owner's phone:
+ *   "Dear NAME, GHS 20.00 was debited from your account 101*******123 and credited to MTN Mobile
+ *    Money number, 0241234567, AMA MENSAH. Transaction ID: T2612…, Date: 15-Dec-2026. No staff of
+ *    GCB will call you for your OTP, PIN or Password details. Stay safe!"
+ * and the same with "Telecel Cash number". The date has no time, so `occurredAt` is null and the
+ * time the notification arrived is used (a midnight time would put a same-day payment before
+ * the account was added).
+ */
+function parseGcb(b: string): SmsParseResult {
+  const m = new RegExp(
+    String.raw`GHS\s*${AMT} was debited from your account [\dX*]+ and credited to (.+?) number,?\s*(\+?\d[\d ]{8,14}\d),?\s*(.+?)\.\s*Transaction ID:\s*([A-Z0-9][A-Z0-9/-]*)(?=[\s,.;]|$)`,
+    'i',
+  ).exec(b);
+  // A cut-short ID would clash with another payment's (the unique ID rule drops it silently).
+  if (m && m[5].length >= 4) {
+    const network = networkOf(m[2]);
+    return done(b, {
+      ...base('out', network ? 'other_network' : 'bank'),
+      amount: cedisToPesewas(m[1]),
+      counterparty: titleCase(m[4]),
+      counterpartyNumber: normalizeGhanaPhone(m[3].replace(/\s+/g, '')),
+      counterpartyNetwork: network,
+      providerTxnId: m[5],
+      occurredAt: null,
+    });
+  }
+  // A one-time code: keep no text, even when it names an amount ("Your OTP for GHS 500.00 … is …").
+  if (gcbCode(b)) return { status: 'not_money', secret: true };
+  // No amount: a notice or promotion. With an amount: a payment format not known yet.
+  return GCB_AMOUNT.test(b) ? { status: 'unrecognised' } : { status: 'not_money' };
+}
+
+const GCB_AMOUNT = /\bGH(?:S|C|¢)\s*:?\s*\d|\d\s*GH(?:S|C|¢)(?![A-Z])/i;
+
+/**
+ * Whether a GCB notification carries a one-time code. Every GCB alert ends with a safety line
+ * mentioning "OTP, PIN or Password", and dates, amounts and masked account numbers have 4+
+ * digits too, so those are taken out before looking for a code next to an OTP word.
+ */
+function gcbCode(b: string): boolean {
+  const core = b
+    .replace(/No staff of GCB[^.!]*[.!]?/gi, ' ')
+    .replace(/\b(?:never|do not|don'?t) share[^.!]*[.!]?/gi, ' ');
+  if (!/\b(?:OTP|one[- ]time (?:password|pin|code)|verification code|security code|auth(?:entication|ori[sz]ation) code|token)\b/i.test(core)) return false;
+  const rest = core
+    .replace(/\b\d{1,2}[-/ ](?:[A-Za-z]{3,9}|\d{1,2})[-/ ]\d{2,4}\b/g, ' ') // dates
+    .replace(/\d[\dX*]*[*X]+[\dX*]*/gi, ' ') // masked account numbers
+    .replace(/\d[\d,]*\.\d+/g, ' ') // amounts with pesewas
+    .replace(/GH(?:S|C|¢)\s*:?\s*[\d,]+/gi, ' '); // whole-cedi amounts
+  return /\b\d{4,8}\b/.test(rest);
+}
+
+/** Read one message. `provider` comes from the sender (allow-list) or, for GCB, the app. */
+export function parseSms(provider: 'mtn' | 'telecel' | 'gcb', body: string): SmsParseResult {
   const b = body.replace(/\s+/g, ' ').trim();
   if (!b) return { status: 'not_money' };
+  if (provider === 'gcb') {
+    const g = parseGcb(b);
+    return g.status === 'parsed' && g.amount <= 0 ? { status: 'unrecognised' } : g;
+  }
   const hard = HARD_NOT_MONEY.find((x) => x.re.test(b));
   if (hard) return { status: 'not_money', ...(hard.secret ? { secret: true } : {}) };
   // Payment rules first, so a real payment that also says "never share your OTP" still counts.

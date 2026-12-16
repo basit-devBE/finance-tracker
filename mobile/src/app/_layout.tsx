@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 
 import { DbProvider } from '@/db/DbProvider';
 import { AppLock } from '@/features/lock/AppLock';
+import { BankAlertsSync } from '@/features/bankAlerts/BankAlertsSync';
 import { NotificationSync } from '@/features/notifications/NotificationSync';
 import { SmsSync } from '@/features/sms/SmsSync';
 import { UndoToast } from '@/features/transactions/UndoToast';
@@ -63,6 +64,8 @@ export default function RootLayout() {
         <Stack.Screen name="settings/start-day" />
         <Stack.Screen name="settings/sms" />
         <Stack.Screen name="settings/sms-formats" />
+        <Stack.Screen name="settings/gcb-alerts" />
+        <Stack.Screen name="settings/gcb-alerts-test" />
         <Stack.Screen name="settings/notifications" />
         <Stack.Screen name="review" />
         <Stack.Screen name="settings/backup" />
@@ -77,6 +80,7 @@ export default function RootLayout() {
       <UndoToast />
       <SmsSync />
       <NotificationSync />
+      <BankAlertsSync />
       <AppLock />
     </DbProvider>
   );

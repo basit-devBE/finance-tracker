@@ -9,18 +9,20 @@
 - **Reads MoMo texts.** Payment messages from `MobileMoney` (MTN) and `T-CASH` (Telecel Cash) become transactions, with fees split out. Fees that a message doesn't state, like those on Telecel withdrawals, are worked out from the balance.
 - **Knows transfers to yourself.** Money moved between your own wallets is recognised by phone number, account name, learned links and both sides' texts, so it isn't counted as spending.
 - **Files payments by their reference.** A payment with the reference "food", "trotro" or a category's name goes into that category.
+- **GCB app transfers (experimental, Settings → Labs).** GCB sends no text when you send money from its app, only a notification. With notification access, the app reads the GCB app's notifications into Review, and a transfer to your own wallet pairs up with the MoMo text.
 - **Tells two SIMs apart.** Two MTN numbers on one phone are kept separate by SIM slot.
 - **Budgets and a plan.** Each category can have a monthly budget, and your plan is all of them added up. Spending outside your budgets still counts towards the plan.
 - **Insights.** See where the money went and compare it with last month.
 - **Safety.** A fingerprint or phone PIN app lock, backup files with an optional passphrase (AES-256-GCM), and CSV export.
 
-Bank and cash spending (for example, a GCB card) is entered by hand.
+Other bank and cash spending (for example, a GCB card) is entered by hand.
 
 ## Privacy
 
 - All data lives in a SQLite database in the app's private storage.
 - The app makes **no network requests**: no analytics, no crash reporting, no remote updates. Android's automatic cloud backup is turned off.
 - SMS messages from senders other than the two networks above are dropped on the phone and never stored. One-time-code messages are never kept.
+- With GCB app notifications switched on (off by default), Android gives the app every app's notifications. The native listener keeps only those from the GCB app (`com.modefin.gcbui`) and drops every other one on the spot: not stored, not counted, not logged. Turning the feature off hides the listener; the screen offers Android's access page first so access can be removed too.
 - Data only leaves the phone when you save a backup file or export a CSV yourself.
 
 ## Getting it
