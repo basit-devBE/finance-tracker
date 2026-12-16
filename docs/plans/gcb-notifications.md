@@ -278,3 +278,27 @@ On the owner's Pixel 6 (dev build, JavaScript reloaded): migration 3 ran on real
 transfer was saved from the queue into the inbox (`[gcb] sync: queued 1, new 1`) and showed in
 Review, and the owner confirmed the changes worked. The Metro log had no errors and no
 notification text (counts only).
+
+## 12. Phase 3 build + QA
+
+Built: Settings → Labs row (flag `labs`; a Payments row when `on`) showing On / Off / Finish
+setup; `settings/gcb-alerts.tsx` with the switch, the note before Android's warning, the access
+step and the restricted-settings steps, Connecting / Listening, last seen, missed and hidden
+counts, a GCB-account prompt, and turning off. README privacy text.
+
+QA found no blockers; fixed:
+- Restricted-settings steps now start with tapping the greyed switch once (Android only offers
+  "Allow restricted settings" after that), and name the detail page's "Allow notification access".
+  The steps can be opened any time ("Switch greyed out?").
+- Access Android keeps after "Turn off" is said plainly; "Remove access" switches the listener on
+  just for the visit so Pebble is in Android's list, and is offered again while access remains.
+- "Connecting…" re-checks every 2 s for 30 s, and mentions battery saving.
+- Turn-off choices depend on whether access exists; "Try again" reports a second failure;
+  turning on again with access kept says listening starts at once; "Check now" removed (the
+  queue empties on arrival); GCB-account prompt matches routing (bank, GCB); stale loads and
+  timers handled; a dropped re-run in `applyBankAlertsState` fixed.
+- Left: between "Remove access" and coming back, the native side may still queue a GCB
+  notification; it's emptied on return (native `setListening(false)` would need a new build).
+
+**Deferred to the 1.0.3 release PR:** the website (it deploys from `main` on merge, before the
+APK exists). **Before flipping the flag to `on`:** the setup prompt when a GCB account exists (§3).

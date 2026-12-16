@@ -11,15 +11,32 @@ import { Icon } from '@/components/Icon';
 import { ListRow } from '@/components/ListRow';
 import { listAccounts } from '@/db/accounts';
 import { allBalances } from '@/db/balances';
+import type { Db } from '@/db/db';
 import { useDb } from '@/db/DbProvider';
 import { resetDatabase } from '@/db/migrate';
 import { getMonthStartDay, getSetting, setSetting } from '@/db/settings';
-import { bankAlertsAvailable } from '@/features/bankAlerts/listener';
+import { bankAlertsAvailable, bankAlertsSwitchOn } from '@/features/bankAlerts/listener';
 import { canLock, unlockWithDevice } from '@/features/lock/AppLock';
 import type { Account } from '@/db/types';
+import { setupLabel, setupStep } from '@/lib/bankAlerts';
+import { GCB_NOTIFICATIONS } from '@/lib/flags';
 import { formatCedis } from '@/lib/money';
 import { ordinal } from '@/lib/period';
 import { colors, palette, space } from '@/theme/tokens';
+
+import { SmsReader } from '../../../modules/sms-reader';
+
+/** "On" / "Off" / "Finish setup" for the GCB row; null when it isn't offered. */
+async function gcbRowValue(db: Db): Promise<string | null> {
+  if (!bankAlertsAvailable || !SmsReader) return null;
+  const [switchOn, componentOn, access, status] = await Promise.all([
+    bankAlertsSwitchOn(db),
+    SmsReader.isListenerEnabled(),
+    SmsReader.hasNotificationAccess(),
+    SmsReader.bankAlertStatus(),
+  ]);
+  return setupLabel(setupStep({ switchOn, componentOn, access, connected: status.connected }));
+}
 
 export default function SettingsScreen() {
   const db = useDb();
@@ -28,6 +45,7 @@ export default function SettingsScreen() {
   const [startDay, setStartDay] = useState(1);
   const [lockOn, setLockOn] = useState(false);
   const [lockNote, setLockNote] = useState<string | null>(null);
+  const [gcbValue, setGcbValue] = useState<string | null>(null);
 
   // Reload whenever the screen comes back into view (after editing an account, etc.).
   useFocusEffect(
@@ -42,6 +60,11 @@ export default function SettingsScreen() {
           setLockOn(lock === '1');
         })
         .catch((e) => console.error('Settings failed to load', e));
+      gcbRowValue(db)
+        .then((v) => {
+          if (alive) setGcbValue(v);
+        })
+        .catch((e) => console.error('GCB notification status failed', e));
       return () => {
         alive = false;
       };
@@ -130,6 +153,17 @@ export default function SettingsScreen() {
             subtitle="MTN MoMo and Telecel Cash"
             onPress={() => router.push('/settings/sms')}
           />
+          {bankAlertsAvailable && GCB_NOTIFICATIONS === 'on' ? (
+            <>
+              <Divider />
+              <ListRow
+                title="Read GCB app notifications"
+                subtitle="Transfers made in the GCB app"
+                value={gcbValue ?? undefined}
+                onPress={() => router.push('/settings/gcb-alerts')}
+              />
+            </>
+          ) : null}
         </Group>
 
         <Group label="Reminders">
@@ -177,6 +211,17 @@ export default function SettingsScreen() {
                   },
                 ])
               }
+            />
+          </Group>
+        ) : null}
+
+        {bankAlertsAvailable && GCB_NOTIFICATIONS === 'labs' ? (
+          <Group label="Labs (experimental)">
+            <ListRow
+              title="GCB app notifications"
+              subtitle="Read transfers made in the GCB app, which sends no SMS for them"
+              value={gcbValue ?? undefined}
+              onPress={() => router.push('/settings/gcb-alerts')}
             />
           </Group>
         ) : null}

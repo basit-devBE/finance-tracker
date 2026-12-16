@@ -53,6 +53,8 @@ export function applyBankAlertsState(db: Db): Promise<void> {
   running = run;
   void run.finally(() => {
     running = null;
+    // Asked for after the loop's last check but before this: run once more (QA).
+    if (again) void applyBankAlertsState(db);
   });
   return run;
 }

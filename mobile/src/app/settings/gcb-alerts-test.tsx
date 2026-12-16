@@ -122,8 +122,8 @@ function GcbAlertsTest() {
       <AppBar title="GCB notifications (test)" />
       <ScrollView contentContainerStyle={styles.content}>
         <AppText variant="label" muted>
-          Phase 1 check. Pebble keeps only the GCB app’s notifications and shows them here with names, numbers, amounts
-          and IDs replaced. Nothing is saved to your entries yet.
+          Developer view of the listener. Names, numbers, amounts and IDs are replaced. The queue empties as soon as
+          Pebble saves what’s in it to Review, so it’s usually empty. Users set this up in Settings (under Labs while the flag is “labs”).
         </AppText>
 
         <Card>

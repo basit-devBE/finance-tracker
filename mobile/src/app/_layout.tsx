@@ -64,6 +64,7 @@ export default function RootLayout() {
         <Stack.Screen name="settings/start-day" />
         <Stack.Screen name="settings/sms" />
         <Stack.Screen name="settings/sms-formats" />
+        <Stack.Screen name="settings/gcb-alerts" />
         <Stack.Screen name="settings/gcb-alerts-test" />
         <Stack.Screen name="settings/notifications" />
         <Stack.Screen name="review" />

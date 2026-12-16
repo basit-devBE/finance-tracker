@@ -31,3 +31,27 @@ export function planListener(flag: FlagState, switchOn: boolean, componentEnable
   if (listen) return { setEnabled: componentEnabled ? null : true, clearQueue: false, resetSwitch: false };
   return { setEnabled: componentEnabled ? false : null, clearQueue: true, resetSwitch: !isOn(flag) && switchOn };
 }
+
+/** Where setup stands, for Settings (plan §7). */
+export type SetupStep =
+  /** The user's switch is off. */
+  | 'off'
+  /** The switch is on but the listener didn't switch on: try again. */
+  | 'listener'
+  /** Waiting for Android's notification access (the user's part). */
+  | 'access'
+  /** Access granted; Android hasn't connected the listener yet. */
+  | 'connecting'
+  | 'listening';
+
+export function setupStep(s: { switchOn: boolean; componentOn: boolean; access: boolean; connected: boolean }): SetupStep {
+  if (!s.switchOn) return 'off';
+  if (!s.componentOn) return 'listener';
+  if (!s.access) return 'access';
+  return s.connected ? 'listening' : 'connecting';
+}
+
+/** The short value on the Settings row. */
+export function setupLabel(step: SetupStep): string {
+  return step === 'off' ? 'Off' : step === 'listening' || step === 'connecting' ? 'On' : 'Finish setup';
+}

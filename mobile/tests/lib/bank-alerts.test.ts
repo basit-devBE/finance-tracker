@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { planListener } from '../../src/lib/bankAlerts.ts';
+import { planListener, setupLabel, setupStep } from '../../src/lib/bankAlerts.ts';
 import { GCB_NOTIFICATIONS, isOn } from '../../src/lib/flags.ts';
 import { smsTemplate } from '../../src/lib/smsTemplate.ts';
 
@@ -59,4 +59,17 @@ test('a GCB transfer notification is shown anonymised (made-up details)', () => 
 test('"number" is wording after "to", but never unmasks a name in a capitalised run', () => {
   assert.ok(!smsTemplate('Sent to Mobile Number KOFI MENSAH').includes('KOFI'));
   assert.ok(!smsTemplate('Your Mobile Number KOFI was updated').includes('KOFI'));
+});
+
+test('setup steps: switch, listener, Android access, connection (plan §7)', () => {
+  const s = (switchOn: boolean, componentOn: boolean, access: boolean, connected: boolean) => setupStep({ switchOn, componentOn, access, connected });
+  assert.equal(s(false, true, true, true), 'off'); // access left from before doesn't count as on
+  assert.equal(s(true, false, true, true), 'listener');
+  assert.equal(s(true, true, false, false), 'access');
+  assert.equal(s(true, true, true, false), 'connecting');
+  assert.equal(s(true, true, true, true), 'listening');
+  assert.deepEqual(
+    (['off', 'listener', 'access', 'connecting', 'listening'] as const).map(setupLabel),
+    ['Off', 'Finish setup', 'Finish setup', 'On', 'On'],
+  );
 });
