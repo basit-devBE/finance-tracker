@@ -196,6 +196,16 @@ whole inbox for one bank would be worse):
 4. **GCB card-debit SMS** (spec §8): out of scope; if both channels ever report one payment, the
    shared transaction ID dedupes it.
 
+## 8b. Phase 1 phone result (2026-12-16)
+
+**Go.** On the owner's phone (development build installed from the browser), a real GCB transfer
+arrived in the queue with its **full text**, from package `com.modefin.gcbui`; Android did not
+hide it. Second format seen, same wording with another network:
+"…credited to **Telecel Cash** number, PHONE, NAME. Transaction ID: T#, Date: #-Dec-#…".
+The parser must take the network from that phrase (MTN Mobile Money, Telecel Cash, and likely
+AT Money). The matching Telecel "received" SMS was captured by the existing SMS path as usual.
+No notification text appeared in the dev server log.
+
 ## 9. Phases (one at a time; independent QA after each; owner's go before the next)
 
 **Phase 1: flag + native listener + go/no-go**
